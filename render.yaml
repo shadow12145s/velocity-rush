@@ -1,4 +1,4 @@
-# VELOCITY RUSH 4.0 — Render Blueprint (single Web Service + persistent SQLite disk)
+# VELOCITY RUSH 6.0 — Render Blueprint (single Web Service + persistent SQLite disk)
 # Deploy via Render Dashboard > New > Blueprint, pointing at this repository.
 # Requires Node >= 22.5.0 (native node:sqlite). Persistent disks require a paid plan.
 services:
