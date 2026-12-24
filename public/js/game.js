@@ -144,6 +144,7 @@ export class Game {
     this._perf.startedAt = performance.now();
 
     window.addEventListener('resize', this._resize);
+    window.addEventListener('orientationchange', this._resize);
     this.applyQuality(this.quality);
     this.resize();
   }
@@ -539,10 +540,16 @@ export class Game {
   }
 
   resize() {
-    if (!this.renderer || !this.camera) return;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.renderer.setSize(w, h);
+    if (!this.renderer || !this.camera || !this.canvas) return;
+    // Use the canvas's actual rendered size (after CSS/layout) rather than
+    // window.innerWidth/Height. In fullscreen the browser may not have
+    // synced window dimensions yet, but canvas.clientWidth/Height always
+    // reflects the true CSS-computed size. Never allow zero dimensions.
+    const w = Math.max(1, this.canvas.clientWidth);
+    const h = Math.max(1, this.canvas.clientHeight);
+    // updateStyle=false avoids inline style conflicts with our CSS
+    // (width:100%; height:100% on #game-canvas).
+    this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -1466,6 +1473,7 @@ export class Game {
   dispose() {
     this.stop();
     window.removeEventListener('resize', this._resize);
+    window.removeEventListener('orientationchange', this._resize);
     this.clearRemotePlayers();
     this.clearAIRacers();
     this.disposePickupVisuals();

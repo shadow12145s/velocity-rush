@@ -351,6 +351,8 @@ function showFsToast(message) {
 }
 
 function updateFullscreenUi(isFs) {
+  // Toggle the class first so CSS (.is-fullscreen #game-canvas) applies
+  // before we measure canvas dimensions.
   document.body.classList.toggle('is-fullscreen', !!isFs);
   $$('[data-fullscreen-toggle]').forEach((btn) => {
     btn.setAttribute('aria-pressed', isFs ? 'true' : 'false');
@@ -360,16 +362,19 @@ function updateFullscreenUi(isFs) {
     if (btn.id === 'btn-fullscreen-settings') btn.textContent = isFs ? 'EXIT FULLSCREEN' : 'ENTER FULLSCREEN';
     if (btn.id === 'btn-fullscreen-pause') btn.textContent = isFs ? 'EXIT FULLSCREEN' : 'TOGGLE FULLSCREEN';
   });
-  // Fullscreen changes the viewport: resize now and again after layout settles.
-  requestAnimationFrame(() => {
-    state.game?.resize?.();
-    try { state.garage?.resize?.(); } catch { /* garage not created yet */ }
-  });
-  setTimeout(() => {
+
+  // Resize chain: immediate RAF + two setTimeout fallbacks. Fullscreen
+  // transitions complete asynchronously on some browsers (especially mobile),
+  // so a single RAF may measure stale dimensions. Each stage re-measures
+  // the canvas and re-renders to guarantee the renderer buffer matches.
+  function doResize() {
     state.game?.resize?.();
     state.game?.render?.();
     try { state.garage?.resize?.(); } catch { /* garage not created yet */ }
-  }, 250);
+  }
+  requestAnimationFrame(doResize);
+  setTimeout(doResize, 100);
+  setTimeout(doResize, 400);
 }
 
 function setupFullscreen() {

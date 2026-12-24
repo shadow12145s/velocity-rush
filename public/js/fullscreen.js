@@ -176,7 +176,10 @@ export function createFullscreenController(options = {}) {
     try {
       await callEnter(target, support.enterFn);
       lockLandscapeIfMobile();
-      notifyChange();
+      // Do NOT call notifyChange() here — wait for the browser's
+      // fullscreenchange event so the CSS layout has settled before
+      // we resize the renderer. Calling onChange too early resizes
+      // against stale window dimensions and causes a black screen.
       return { ok: true, fullscreen: isFullscreen(doc) };
     } catch (err) {
       const error = describeFullscreenError(err);
@@ -199,7 +202,7 @@ export function createFullscreenController(options = {}) {
     try {
       await Promise.resolve(doc[support.exitFn]());
       unlockOrientation();
-      notifyChange();
+      // Wait for fullscreenchange event instead of notifying here.
       return { ok: true, fullscreen: isFullscreen(doc) };
     } catch (err) {
       const error = describeFullscreenError(err);
