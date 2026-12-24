@@ -13,18 +13,26 @@
 <body>
   <!-- Loading screen -->
   <div id="loading-screen" class="loading-screen">
+    <div class="loading-speed-grid" aria-hidden="true"></div>
     <div class="loading-inner">
       <div class="loading-logo">
         <span class="logo-mark">VR</span>
         <div class="logo-text">
           <div class="logo-title">VELOCITY <span class="accent">RUSH</span></div>
-          <div class="logo-sub">MULTIPLAYER RACING</div>
+          <div class="logo-sub">MULTIPLAYER STREET RACING</div>
         </div>
+      </div>
+      <div class="loading-car-art" aria-hidden="true">
+        <div class="loading-car-glow"></div>
+        <div class="loading-car-silhouette"></div>
+      </div>
+      <div class="loading-bar-head">
+        <span class="loading-status" id="loading-status">Initializing engine...</span>
+        <span class="loading-pct" id="loading-pct">0%</span>
       </div>
       <div class="loading-bar-wrap">
         <div class="loading-bar" id="loading-bar"></div>
       </div>
-      <div class="loading-status" id="loading-status">Initializing engine...</div>
       <div class="loading-tip" id="loading-tip">TIP: Hold NITRO (SHIFT) on straights and grab glowing pickups to refill it.</div>
     </div>
   </div>
@@ -629,6 +637,10 @@
             <code id="lobby-code-copy" class="lobby-code-big">-----</code>
             <button class="btn-ghost btn-small" id="btn-copy-code">COPY</button>
           </div>
+          <div class="lobby-countdown-banner hidden" id="lobby-countdown-banner">
+            <span class="lcb-dot"></span>
+            <span>SYNCHRONIZED RACE COUNTDOWN ACTIVE — PREPARING GRID…</span>
+          </div>
           <div class="lobby-players">
             <div class="panel-heading-row">
               <h3 class="panel-heading">DRIVERS</h3>
@@ -977,8 +989,18 @@
           </div>
           <div class="setting-row">
             <div class="setting-info">
+              <div class="setting-label">Background Music</div>
+              <div class="setting-desc">Energetic electronic synthwave soundtrack in menus &amp; lobby.</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-music-enabled" checked />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
               <div class="setting-label">Sound Effects</div>
-              <div class="setting-desc">Engine and UI sounds (synthesized, no downloads).</div>
+              <div class="setting-desc">Engine, tires, braking, nitro, collisions and UI sounds.</div>
             </div>
             <label class="toggle">
               <input type="checkbox" id="set-sound" checked />

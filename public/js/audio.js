@@ -76,7 +76,7 @@ export function getActiveSourceCount() {
 }
 
 function ensureCtx() {
-  if (!settings.sound) return null;
+  if (!settings.sound && settings.musicEnabled === false) return null;
   if (typeof window === 'undefined') return null;
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -107,8 +107,10 @@ export function applyVolumes() {
   const now = ctx.currentTime;
   const masterVol = settings.volume != null ? settings.volume : 0.6;
   master.gain.setTargetAtTime(clamp(masterVol, 0, 1), now, 0.04);
-  if (sfxBus) sfxBus.gain.setTargetAtTime(clamp(settings.sfxVolume != null ? settings.sfxVolume : 0.85, 0, 1), now, 0.04);
-  if (musicBus) musicBus.gain.setTargetAtTime(clamp(settings.musicVolume != null ? settings.musicVolume : 0.35, 0, 1) * 0.6, now, 0.04);
+  const sfxTarget = settings.sound ? clamp(settings.sfxVolume != null ? settings.sfxVolume : 0.85, 0, 1) : 0;
+  const musicTarget = settings.musicEnabled !== false ? clamp(settings.musicVolume != null ? settings.musicVolume : 0.35, 0, 1) * 0.65 : 0;
+  if (sfxBus) sfxBus.gain.setTargetAtTime(sfxTarget, now, 0.04);
+  if (musicBus) musicBus.gain.setTargetAtTime(musicTarget, now, 0.04);
 }
 
 function getNoiseBuffer() {
@@ -294,17 +296,21 @@ export function updateEngine(speedRatio, throttle, drift = 0, nitro = false, veh
 }
 
 /** Continuous road/tire surface noise; `surface` is 'road' or 'shoulder'. */
-export function updateRoad(speedRatio, surface = 'road', throttle = false) {
+export function updateRoad(speedRatio, surface = 'road', throttle = false, braking = false) {
   if (!engineStarted || !ctx || !settings.sound || !roadGain) return;
   const r = clamp(speedRatio, 0, 1);
   const shoulder = surface === 'shoulder';
-  const vol = r * (shoulder ? 0.075 : 0.026) + (shoulder ? 0.018 : 0) + (throttle ? 0.004 : 0);
+  const brakeBoost = braking && r > 0.12 ? 0.032 * r : 0;
+  const vol = r * (shoulder ? 0.075 : 0.026) + (shoulder ? 0.018 : 0) + (throttle ? 0.004 : 0) + brakeBoost;
   setLoopGain(roadGain, vol, 0.08);
   if (roadFilter) {
     try {
-      roadFilter.frequency.setTargetAtTime(shoulder ? 310 + r * 260 : 480 + r * 620, ctx.currentTime, 0.1);
-      roadFilter.type = shoulder ? 'bandpass' : 'lowpass';
-      roadFilter.Q.value = shoulder ? 0.6 : 0.7;
+      const targetFreq = braking && r > 0.12
+        ? 920 + r * 540
+        : (shoulder ? 310 + r * 260 : 480 + r * 620);
+      roadFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.1);
+      roadFilter.type = (shoulder || (braking && r > 0.12)) ? 'bandpass' : 'lowpass';
+      roadFilter.Q.value = (shoulder || (braking && r > 0.12)) ? 0.75 : 0.7;
     } catch { /* ignore */ }
   }
 }
@@ -326,7 +332,8 @@ function trackSource(node, extra = []) {
 }
 
 function beep({ freq = 440, duration = 0.12, type = 'sine', volume = 0.12, slideTo = null, bus = null }) {
-  if (!settings.sound) return;
+  if (!bus && !settings.sound) return;
+  if (bus === musicBus && settings.musicEnabled === false) return;
   const c = ensureCtx();
   if (!c) return;
   if (activeSources.size >= MAX_CONCURRENT_SOURCES) return;
@@ -347,7 +354,8 @@ function beep({ freq = 440, duration = 0.12, type = 'sine', volume = 0.12, slide
 
 /** Short filtered noise burst used for impacts, nitro, tires and hats. */
 function noiseBurst({ duration = 0.15, volume = 0.08, type = 'bandpass', freq = 900, freqTo = null, q = 0.9, bus = null, rate = 1 }) {
-  if (!settings.sound) return;
+  if (!bus && !settings.sound) return;
+  if (bus === musicBus && settings.musicEnabled === false) return;
   const c = ensureCtx();
   if (!c) return;
   if (activeSources.size >= MAX_CONCURRENT_SOURCES) return;
@@ -378,9 +386,20 @@ export function sfxGo() {
 export function sfxCheckpoint() { beep({ freq: 880, duration: 0.09, type: 'sine', volume: 0.07, slideTo: 1320 }); }
 export function sfxLap() { beep({ freq: 660, duration: 0.18, type: 'triangle', volume: 0.09, slideTo: 1100 }); }
 export function sfxFinish() {
-  beep({ freq: 523, duration: 0.12, type: 'triangle', volume: 0.08 });
-  scheduleTimer(() => beep({ freq: 784, duration: 0.12, type: 'triangle', volume: 0.08 }), 100);
-  scheduleTimer(() => beep({ freq: 1046, duration: 0.28, type: 'triangle', volume: 0.09 }), 200);
+  beep({ freq: 523.25, duration: 0.12, type: 'triangle', volume: 0.08 });
+  scheduleTimer(() => beep({ freq: 659.25, duration: 0.12, type: 'triangle', volume: 0.08 }), 100);
+  scheduleTimer(() => beep({ freq: 783.99, duration: 0.28, type: 'triangle', volume: 0.09 }), 200);
+}
+export function sfxVictory() {
+  beep({ freq: 523.25, duration: 0.11, type: 'triangle', volume: 0.09 });
+  scheduleTimer(() => beep({ freq: 659.25, duration: 0.11, type: 'triangle', volume: 0.09 }), 90);
+  scheduleTimer(() => beep({ freq: 783.99, duration: 0.12, type: 'triangle', volume: 0.095 }), 180);
+  scheduleTimer(() => beep({ freq: 1046.5, duration: 0.36, type: 'sawtooth', volume: 0.085, slideTo: 1060 }), 280);
+  scheduleTimer(() => beep({ freq: 523.25, duration: 0.34, type: 'sine', volume: 0.09 }), 280);
+}
+export function sfxLobbyJoin() {
+  beep({ freq: 587.33, duration: 0.07, type: 'sine', volume: 0.05 });
+  scheduleTimer(() => beep({ freq: 880, duration: 0.12, type: 'sine', volume: 0.055 }), 70);
 }
 export function sfxNitro() {
   beep({ freq: 180, duration: 0.35, type: 'sawtooth', volume: 0.07, slideTo: 620 });
@@ -452,28 +471,60 @@ export function sfxUi(kind = 'click') {
   beep({ freq: 700, duration: 0.05, type: 'sine', volume: 0.04 });
 }
 
-/* ---------- Ambient synthwave music ---------- */
-const BASS = [55, 55, 65.41, 73.42, 55, 55, 82.41, 73.42];
-const LEAD = [220, 261.63, 329.63, 392, 329.63, 261.63, 293.66, 220];
+/* ---------- Energetic electronic / synthwave racing soundtrack ---------- */
+// 4-bar (64 sixteenth-note) driving progression: Am -> F -> C -> G (132 BPM -> ~114 ms/16th)
+const BAR_BASS = [
+  55.0,   // A1
+  43.65,  // F1
+  65.41,  // C2
+  49.0,   // G1
+];
+const ARP_PATTERN = [
+  [220.0, 261.63, 329.63, 440.0, 329.63, 261.63, 329.63, 440.0], // Am
+  [174.61, 220.0, 261.63, 349.23, 261.63, 220.0, 261.63, 349.23], // F
+  [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 392.0, 523.25], // C
+  [196.0, 246.94, 293.66, 392.0, 293.66, 246.94, 293.66, 493.88], // G
+];
+const PAD_ROOTS = [110.0, 87.31, 130.81, 98.0];
 
 export function startMusic() {
-  if (!settings.sound || musicTimer) return;
+  if (settings.musicEnabled === false || musicTimer) return;
   const c = ensureCtx();
   if (!c) return;
   musicStep = 0;
   musicTimer = setInterval(() => {
-    if (!settings.sound) return;
-    const step = musicStep % 8;
-    beep({ freq: BASS[step], duration: 0.22, type: 'sawtooth', volume: 0.12, bus: musicBus });
-    if (step % 2 === 0) {
-      beep({ freq: LEAD[step], duration: 0.16, type: 'triangle', volume: 0.055, bus: musicBus });
+    if (settings.musicEnabled === false) return;
+    const step16 = musicStep % 16;
+    const bar = Math.floor(musicStep / 16) % 4;
+    const bassFreq = BAR_BASS[bar];
+
+    // Driving 8th-note off-beat synthwave bass
+    if (step16 % 2 === 0) {
+      const oct = step16 % 4 === 2 ? 2 : 1;
+      beep({ freq: bassFreq * oct, duration: 0.14, type: 'sawtooth', volume: 0.11, bus: musicBus });
     }
-    if (step === 0 || step === 4) {
-      beep({ freq: 110, duration: 0.11, type: 'sine', volume: 0.16, slideTo: 45, bus: musicBus });
+    // 16th-note energetic arcade arpeggio
+    const arpArr = ARP_PATTERN[bar];
+    beep({ freq: arpArr[step16 % arpArr.length], duration: 0.095, type: 'triangle', volume: 0.048, bus: musicBus });
+
+    // Warm bar pad on beat 1
+    if (step16 === 0) {
+      beep({ freq: PAD_ROOTS[bar], duration: 0.9, type: 'sine', volume: 0.055, bus: musicBus });
     }
-    noiseBurst({ duration: 0.04, volume: 0.022, type: 'highpass', freq: 6500, q: 0.5, bus: musicBus });
-    musicStep++;
-  }, 260);
+    // Four-on-the-floor punchy kick
+    if (step16 % 4 === 0) {
+      beep({ freq: 125, duration: 0.11, type: 'sine', volume: 0.17, slideTo: 42, bus: musicBus });
+    }
+    // Snappy snare/clap on beats 2 & 4
+    if (step16 === 4 || step16 === 12) {
+      noiseBurst({ duration: 0.1, volume: 0.055, type: 'bandpass', freq: 1900, q: 0.7, bus: musicBus });
+    }
+    // Off-beat crisp hi-hat
+    if (step16 % 2 === 1) {
+      noiseBurst({ duration: 0.035, volume: 0.024, type: 'highpass', freq: 6800, q: 0.5, bus: musicBus });
+    }
+    musicStep = (musicStep + 1) % 64;
+  }, 125);
 }
 
 export function stopMusic() {

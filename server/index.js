@@ -607,7 +607,9 @@ io.on('connection', (socket) => {
       }
 
       ack(cb, { ok: true, room: room.toLobbyInfo(), playerId });
-      if (room.state === 'finished') {
+      if (room.state === 'countdown' && room.countdownValue > 0) {
+        socket.emit('race:countdown', { value: room.countdownValue });
+      } else if (room.state === 'finished') {
         socket.emit('race:finished', {
           standings: standingsPayload(room),
           roomCode: room.code,

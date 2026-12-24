@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS = {
   musicVolume: 0.35,
   touch: false,          // force touch controls
   sound: true,
+  musicEnabled: true,
   minimap: true,
   shake: true,
 };

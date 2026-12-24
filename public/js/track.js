@@ -10,8 +10,10 @@ import { buildWorld, disposeWorld } from './environments.js';
 export let TRACK = null;
 
 export async function loadTrack() {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
   try {
-    const res = await fetch('/api/track');
+    const res = await fetch('/api/track', controller ? { signal: controller.signal } : undefined);
     if (res.ok) {
       const data = await res.json();
       TRACK = normalizeTrack(data);
@@ -19,6 +21,8 @@ export async function loadTrack() {
     }
   } catch (e) {
     console.warn('Failed to fetch /api/track, using local fallback', e);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   TRACK = normalizeTrack(buildFallbackTrack());
   return TRACK;

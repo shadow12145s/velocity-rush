@@ -4,7 +4,7 @@ import {
 } from './track.js';
 import { createCarMesh, updateCarWheels, disposeCarMesh, setCarBrakeLights } from './car.js';
 import { profile, settings, localStats, saveLocalStats, clamp, lerp, formatTime } from './state.js';
-import { startEngine, stopEngine, updateEngine, updateRoad, sfxNitro, sfxEmpty, sfxPickup, sfxCollision, sfxCheckpoint, sfxLap, sfxFinish, sfxGo, sfxCountdown, sfxGear } from './audio.js';
+import { startEngine, stopEngine, updateEngine, updateRoad, sfxNitro, sfxEmpty, sfxPickup, sfxCollision, sfxCheckpoint, sfxLap, sfxFinish, sfxVictory, sfxGo, sfxCountdown, sfxGear } from './audio.js';
 import {
   GRAPHICS_PRESETS, DRIFT_DURATION_MS, getVehicle, getEnvironment, CAMERA_MODES,
   getUpgradedVehicle, getProfileAppearance, normalizeAppearance, normalizeUpgrades,
@@ -113,6 +113,7 @@ export class Game {
     this.debug = false;
     this._raf = null;
     this._running = false;
+    this._menuSuspended = false;
     this._resize = this.resize.bind(this);
     this._onContextRestored = this.onContextRestored.bind(this);
     this._onContextLost = this.onContextLost.bind(this);
@@ -597,6 +598,15 @@ export class Game {
 
   isRunning() { return this._running; }
 
+  /** Pause 3D updates/rendering while the opaque menu covers the canvas to save GPU/battery. */
+  setMenuSuspended(suspended) {
+    this._menuSuspended = !!suspended;
+    if (!this._menuSuspended) {
+      this.clock.getDelta();
+      this._perf.startedAt = performance.now();
+    }
+  }
+
   /** Force a single render frame immediately. Used after the loading screen
    *  is removed so the user never sees a blank canvas. */
   forceRender() {
@@ -608,10 +618,12 @@ export class Game {
     this._running = true;
     const loop = () => {
       if (!this._running) return;
-      const dt = Math.min(0.05, this.clock.getDelta());
-      this.update(dt);
-      this.render();
-      this._samplePerformance(dt);
+      if (!this._menuSuspended) {
+        const dt = Math.min(0.05, this.clock.getDelta());
+        this.update(dt);
+        this.render();
+        this._samplePerformance(dt);
+      }
       this._raf = requestAnimationFrame(loop);
     };
     this._raf = requestAnimationFrame(loop);
@@ -883,7 +895,7 @@ export class Game {
       ? events.driftIntensity
       : (p.driftActive ? clamp(Math.abs(p.driftAngle || 0) * 1.6, 0, 1) : 0);
     updateEngine(speedRatio, !!input.up, driftAmount, !!p.nitroActive, p.carId);
-    updateRoad(speedRatio, p.surface || (p.offTrack ? 'shoulder' : 'road'), !!input.up);
+    updateRoad(speedRatio, p.surface || (p.offTrack ? 'shoulder' : 'road'), !!input.up, !!(input.brake || input.down));
   }
 
   _handleCollision(strength, kind = 'wall', normal = null, cx = null, cz = null) {
@@ -979,7 +991,6 @@ export class Game {
     this.player.finished = true;
     this.player.finishTimeMs = Date.now() - (this.raceStartAt || Date.now());
     this.player.lap = Math.min(this.player.lap, this.totalLaps);
-    sfxFinish();
     this.onRaceMessage && this.onRaceMessage('FINISH!', 2000);
     if (this.effects) {
       this.effects.emitPickup(this.player.x, 0.5, this.player.z, 0xf2fbff);
@@ -987,6 +998,7 @@ export class Game {
     }
 
     if (this.mode === 'multiplayer') {
+      sfxFinish();
       if (!this.localFinishSent) {
         this.localFinishSent = true;
         this.network?.notifyFinished({
@@ -1000,6 +1012,8 @@ export class Game {
       this.raceActive = false;
       const standings = this.buildLocalFinalStandings();
       const result = standings.find(s => s.isMe) || this.buildSoloResult();
+      if (result.position === 1 && !timedOut) sfxVictory();
+      else sfxFinish();
       // Local stats are authoritative only for solo modes; multiplayer uses server standings.
       localStats.races = (localStats.races || 0) + 1;
       if (this.player.bestLapMs != null && (localStats.bestLapMs == null || this.player.bestLapMs < localStats.bestLapMs)) {
@@ -1423,6 +1437,9 @@ export class Game {
       }
       if (countStats && me.finished && me.position === 1) {
         localStats.wins = (localStats.wins || 0) + 1;
+        sfxVictory();
+      } else if (me.finished) {
+        sfxFinish();
       }
     }
     if (countStats && !this._raceCounted) {

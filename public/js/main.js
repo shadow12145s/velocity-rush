@@ -7,7 +7,7 @@ import {
   formatTime, formatTimeShort, isTouchDevice, getPlayerId
 } from './state.js';
 import {
-  unlockAudio, startEngine, sfxUi, sfxCountdown, sfxGo,
+  unlockAudio, startEngine, sfxUi, sfxCountdown, sfxGo, sfxLobbyJoin,
   applyVolumes, startMusic, stopMusic, shutdownAudio,
 } from './audio.js';
 import {
@@ -152,7 +152,9 @@ async function boot() {
   state.game.snapCamera();
   state.game.forceRender();
 
-  // Start the animation loop (guaranteed single loop via _running guard).
+  // Start the animation loop (guaranteed single loop via _running guard),
+  // suspended while the opaque menu covers the canvas to save GPU/battery.
+  state.game.setMenuSuspended(true);
   state.game.run();
   ui.hud.classList.add('hidden');
 
@@ -167,7 +169,7 @@ async function boot() {
     audioUnlocked = true;
     unlockAudio();
     applyVolumes();
-    if (settings.sound) startMusic();
+    if (settings.musicEnabled !== false) startMusic();
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('keydown', unlock);
     window.removeEventListener('touchstart', unlock);
@@ -177,9 +179,24 @@ async function boot() {
   window.addEventListener('touchstart', unlock);
 }
 
+const LOADING_TIPS = [
+  'TIP: Hold NITRO (SHIFT) on straights and grab glowing cyan pickups to refill it.',
+  'TIP: Tap SPACE while turning to kick out the rear and build massive drift combos.',
+  'TIP: Press C anytime during a race to switch between Chase, Cockpit, Hood and 2D Cam.',
+  'TIP: Press R during a solo race if you ever spin out to snap cleanly back onto the track.',
+  'TIP: Upgrade Engine, Acceleration, Handling and Nitro in the Garage for faster lap times.',
+];
+
 function setLoading(pct, text) {
-  ui.loadingBar.style.width = pct + '%';
-  ui.loadingStatus.textContent = text;
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  if (ui.loadingBar) ui.loadingBar.style.width = clamped + '%';
+  if (ui.loadingStatus) ui.loadingStatus.textContent = text;
+  const pctEl = $('loading-pct');
+  if (pctEl) pctEl.textContent = clamped + '%';
+  const tipEl = $('loading-tip');
+  if (tipEl && clamped < 40) {
+    tipEl.textContent = LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)];
+  }
 }
 
 /* ---------- Navigation ---------- */
@@ -550,6 +567,7 @@ function syncSettingsUI() {
   if ($('set-music')) $('set-music').value = settings.musicVolume != null ? settings.musicVolume : 0.35;
   if ($('set-touch')) $('set-touch').checked = !!settings.touch;
   if ($('set-sound')) $('set-sound').checked = !!settings.sound;
+  if ($('set-music-enabled')) $('set-music-enabled').checked = settings.musicEnabled !== false;
   if ($('set-minimap')) $('set-minimap').checked = !!settings.minimap;
   if ($('set-shake')) $('set-shake').checked = !!settings.shake;
 }
@@ -564,12 +582,13 @@ function setupSettingsActions() {
     if ($('set-music')) settings.musicVolume = parseFloat($('set-music').value);
     if ($('set-touch')) settings.touch = $('set-touch').checked;
     if ($('set-sound')) settings.sound = $('set-sound').checked;
+    if ($('set-music-enabled')) settings.musicEnabled = $('set-music-enabled').checked;
     if ($('set-minimap')) settings.minimap = $('set-minimap').checked;
     if ($('set-shake')) settings.shake = $('set-shake').checked;
     saveSettings();
     applySettingsToGame();
     syncHomeCommandDeck();
-    if (!settings.sound) stopMusic();
+    if (settings.musicEnabled === false) stopMusic();
     else if (!state.inGame) startMusic();
     $('settings-saved').textContent = 'Settings saved.';
     setTimeout(() => $('settings-saved').textContent = '', 2000);
@@ -585,7 +604,7 @@ function setupSettingsActions() {
       syncGraphicsUI();
       applySettingsToGame();
       syncHomeCommandDeck();
-      if (settings.sound && !state.inGame) startMusic();
+      if (settings.musicEnabled !== false && !state.inGame) startMusic();
       $('settings-saved').textContent = 'Defaults restored.';
       setTimeout(() => $('settings-saved').textContent = '', 2000);
       sfxUi('toggle');
@@ -1081,6 +1100,7 @@ async function quickMatch() {
     return;
   }
   state.currentRoom = res.room;
+  sfxLobbyJoin();
   showScreen('screen-lobby');
   renderLobby(res.room);
   if (res.matched) showRaceMessage('MATCH FOUND — ROOM ' + res.room.code, 1800);
@@ -1105,8 +1125,9 @@ async function onCreateRoom() {
   $('btn-create-room').disabled = true;
   const res = await net.createRoom(payload);
   $('btn-create-room').disabled = false;
-  if (!res.ok) return showMpError(res.error || 'Could not create room.');
+  if (!res.ok) { sfxUi('error'); return showMpError(res.error || 'Could not create room.'); }
   state.currentRoom = res.room;
+  sfxLobbyJoin();
   showScreen('screen-lobby');
   renderLobby(res.room);
 }
@@ -1118,8 +1139,9 @@ async function onJoinCode() {
   const playerName = mpNameValue();
   profile.name = playerName; saveProfile(); syncProfileUI();
   const res = await net.joinRoom({ code, playerName, carColor: profile.carColor, carId: profile.vehicleId || 'apex', ...profileNetPayload() });
-  if (!res.ok) return showMpError(res.error || 'Could not join room.');
+  if (!res.ok) { sfxUi('error'); return showMpError(res.error || 'Could not join room.'); }
   state.currentRoom = res.room;
+  sfxLobbyJoin();
   showScreen('screen-lobby');
   renderLobby(res.room);
 }
@@ -1130,15 +1152,19 @@ async function joinRoomByCode(code) {
   profile.name = playerName; saveProfile(); syncProfileUI();
   const res = await net.joinRoom({ code, playerName, carColor: profile.carColor, carId: profile.vehicleId || 'apex', ...profileNetPayload() });
   if (!res.ok) {
+    sfxUi('error');
     showMpError(res.error || 'Could not join room.');
     return;
   }
   state.currentRoom = res.room;
+  sfxLobbyJoin();
   showScreen('screen-lobby');
   renderLobby(res.room);
 }
 
 async function onLeaveRoom() {
+  sfxUi('back');
+  state._mpGridPrepared = false;
   await net.leaveRoom();
   state.currentRoom = null;
   showScreen('screen-multiplayer');
@@ -1146,17 +1172,31 @@ async function onLeaveRoom() {
 }
 
 async function onToggleReady() {
-  if (!state.currentRoom) return;
+  if (!state.currentRoom || state.currentRoom.state !== 'lobby') return;
+  const btn = $('btn-ready');
+  if (btn.disabled) return;
+  btn.disabled = true;
   const myId = net.playerId;
   const me = (state.currentRoom.players || []).find(p => p.id === myId);
   const next = !(me && me.ready);
+  sfxUi('toggle');
   await net.setReady(next);
+  btn.disabled = false;
 }
 
 async function onHostStartRace() {
   $('lobby-error').textContent = '';
+  const btn = $('btn-start-race');
+  if (btn.disabled) return;
+  btn.disabled = true;
   const res = await net.startRace();
-  if (res && !res.ok) $('lobby-error').textContent = res.error || 'Could not start race.';
+  btn.disabled = false;
+  if (res && !res.ok) {
+    sfxUi('error');
+    $('lobby-error').textContent = res.error || 'Could not start race.';
+  } else {
+    sfxUi('toggle');
+  }
 }
 
 function copyRoomCode() {
@@ -1208,38 +1248,56 @@ function renderLobby(room) {
 
   const myId = net.playerId;
   const me = (room.players || []).find(p => p.id === myId);
+  const inCountdown = room.state === 'countdown';
   $('btn-ready').textContent = (me && me.ready) ? 'UNREADY' : 'READY UP';
   $('btn-ready').classList.toggle('btn-primary', !(me && me.ready));
   $('btn-ready').classList.toggle('btn-secondary', !!(me && me.ready));
+  $('btn-ready').disabled = inCountdown;
 
   const isHost = room.hostId === myId;
   $('btn-start-race').style.display = isHost ? '' : 'none';
-  $('lobby-note').textContent = isHost
-    ? 'You are the host. Start when everyone is ready (or start anyway).'
-    : 'Ready up. The race starts when everyone is ready.';
+  $('btn-start-race').disabled = inCountdown;
+  const banner = $('lobby-countdown-banner');
+  if (banner) banner.classList.toggle('hidden', !inCountdown);
+
+  const readyCount = (room.players || []).filter(p => p.ready && p.connected !== false).length;
+  $('lobby-note').textContent = inCountdown
+    ? 'Countdown running — race grid locked!'
+    : (isHost
+      ? `Host controls ready (${readyCount}/${room.playerCount} ready). Race starts when all ready or when you press Start.`
+      : `Ready check (${readyCount}/${room.playerCount} ready). Race starts once everyone is ready or host starts.`);
 
   const list = $('lobby-player-list');
   const players = room.players || [];
   const slots = Math.max(room.maxPlayers || 4, players.length);
-  let html = players.map(p => {
+  let html = players.map((p, idx) => {
     const veh = getVehicle(p.carId || 'apex');
+    const online = p.connected !== false;
     return `
-    <div class="lobby-player">
-      <div class="lobby-car-dot" style="background:${escapeHtml(p.carColor || '#00e5ff')}"></div>
-      <div class="lobby-player-name">${escapeHtml(p.name)}${p.id === myId ? ' <span style="color:#7b8594">(you)</span>' : ''}
-        <span class="lobby-player-car">${escapeHtml(veh.name)}</span>
+    <div class="lobby-player" style="--slot-color:${escapeHtml(p.carColor || '#00e5ff')}">
+      <div class="lobby-car-preview">
+        <span class="lobby-slot-num">P${idx + 1}</span>
+        <span class="lobby-car-dot" style="background:${escapeHtml(p.carColor || '#00e5ff')}"></span>
+      </div>
+      <div class="lobby-player-name">
+        <div class="lobby-name-line">
+          <span class="lobby-conn-dot ${online ? 'on' : 'off'}" title="${online ? 'Connected' : 'Disconnected'}"></span>
+          <span>${escapeHtml(p.name)}</span>
+          ${p.id === myId ? '<span class="lobby-you-tag">YOU</span>' : ''}
+        </div>
+        <span class="lobby-player-car">${escapeHtml(veh.name)} · ${escapeHtml((veh.category || 'Sports').toUpperCase())}</span>
       </div>
       ${p.isHost ? '<div class="lobby-player-host">HOST</div>' : '<div></div>'}
-      <div class="lobby-player-ready ${p.ready ? 'is-ready' : ''}">${p.connected === false ? 'OFFLINE' : (p.ready ? 'READY' : 'NOT READY')}</div>
+      <div class="lobby-player-ready ${p.ready ? 'is-ready' : ''}">${!online ? 'OFFLINE' : (p.ready ? 'READY' : 'WAITING')}</div>
     </div>`;
   }).join('');
   for (let i = players.length; i < slots; i++) {
     html += `
     <div class="lobby-player lobby-player-empty">
-      <div class="lobby-car-dot"></div>
-      <div class="lobby-player-name">OPEN SLOT</div>
+      <div class="lobby-car-preview"><span class="lobby-slot-num">P${i + 1}</span><span class="lobby-car-dot"></span></div>
+      <div class="lobby-player-name">OPEN GRID SLOT<span class="lobby-player-car">Waiting for challenger…</span></div>
       <div></div>
-      <div class="lobby-player-ready">WAITING</div>
+      <div class="lobby-player-ready">EMPTY</div>
     </div>`;
   }
   list.innerHTML = html;
@@ -1351,11 +1409,17 @@ function setupNetworkHandlers() {
   });
 
   net.on('race:countdown', ({ value }) => {
-    if (!state.inGame) enterMultiplayerGame();
+    const room = state.currentRoom || net.room;
+    if (!state.inGame || !state._mpGridPrepared) {
+      prepareMultiplayerGrid(room);
+    }
+    if (settings.sound) sfxCountdown();
     handleCountdown({ value, go: false });
   });
 
   net.on('race:go', (payload) => {
+    const g = state.game;
+    if (state.inGame && g?.mode === 'multiplayer' && g.raceStarted) return;
     const room = state.currentRoom || net.room;
     const elapsed = (payload && payload.serverNow != null && payload.startAt != null)
       ? payload.serverNow - payload.startAt
@@ -1374,6 +1438,7 @@ function setupNetworkHandlers() {
   });
 
   net.on('race:countdown-cancelled', () => {
+    state._mpGridPrepared = false;
     if (state.inGame && state.game?.mode === 'multiplayer') {
       exitToLobbyAfterRace();
       $('lobby-error').textContent = 'Countdown cancelled — a driver left the room.';
@@ -1417,18 +1482,38 @@ function setupNetworkHandlers() {
   net.on('error:msg', ({ message }) => { console.warn('Server error:', message); });
 }
 
-function startMultiplayerRaceLocally({ room, totalLaps, elapsedMs, environment }) {
-  if (!state.inGame) enterMultiplayerGame();
+function prepareMultiplayerGrid(room, totalLapsOverride = null, environmentOverride = null) {
+  if (!state.game) return;
   const g = state.game;
+  if (!state.inGame) enterMultiplayerGame();
   g.mode = 'multiplayer';
   g.roomCode = room?.code || net.roomCode || null;
-  g.totalLaps = totalLaps || room?.totalLaps || 3;
-  const env = environment || room?.environment || settings.environment || 'neon_city';
+  g.totalLaps = totalLapsOverride || room?.totalLaps || 3;
+  const env = environmentOverride || room?.environment || settings.environment || 'neon_city';
   if (g.environmentId !== env) g.setEnvironment(env);
   g.resetRaceCommon();
+  g.player.totalLaps = g.totalLaps;
   positionLocalPlayerForRoom(room);
   if (room && room.players) g.syncRoomPlayers(room.players);
+  if (room && room.pickups) g.syncPickupStates(room.pickups);
+  g.setMenuSuspended(false);
+  g.resize(true);
+  g.snapCamera();
+  g.forceRender();
+  state._mpGridPrepared = true;
+}
+
+function startMultiplayerRaceLocally({ room, totalLaps, elapsedMs, environment }) {
+  const g = state.game;
+  if (!state.inGame || !state._mpGridPrepared || g.mode !== 'multiplayer') {
+    prepareMultiplayerGrid(room, totalLaps, environment);
+  } else {
+    g.totalLaps = totalLaps || room?.totalLaps || g.totalLaps || 3;
+    g.player.totalLaps = g.totalLaps;
+    if (room && room.players) g.syncRoomPlayers(room.players);
+  }
   g.raceStartAt = Date.now() - Math.max(0, elapsedMs || 0);
+  g.player.lapStartMs = g.raceStartAt;
   g.raceStarted = true;
   g.raceActive = true;
   g.countdownValue = 0;
@@ -1450,12 +1535,14 @@ function positionLocalPlayerForRoom(room) {
 
 function enterMultiplayerGame() {
   if (state.inGame) return;
+  state.garage?.stop();
   state.game.cameraMode = CAMERA_MODES.includes(settings.camera) ? settings.camera : '3d';
   state.game._raceCounted = false;
   state.inGame = true;
   state.paused = false;
-  if (settings.sound) stopMusic();
+  stopMusic();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  state.game.setMenuSuspended(false);
   ui.menuLayer.classList.add('in-game');
   ui.hud.classList.remove('hidden');
   ui.resultsOverlay.classList.add('hidden');
@@ -1468,12 +1555,16 @@ function enterMultiplayerGame() {
 function exitToLobbyAfterRace() {
   state.inGame = false;
   state.paused = false;
-  if (state.game) state.game.resetToStart();
+  state._mpGridPrepared = false;
+  if (state.game) {
+    state.game.resetToStart();
+    state.game.setMenuSuspended(true);
+  }
   stopRaceUi();
   ui.menuLayer.classList.remove('in-game');
   ui.resultsOverlay.classList.add('hidden');
   ui.pauseOverlay.classList.add('hidden');
-  if (settings.sound) startMusic();
+  if (settings.musicEnabled !== false) startMusic();
   showScreen('screen-lobby');
   if (state.currentRoom) renderLobby(state.currentRoom);
 }
@@ -1487,6 +1578,7 @@ async function startSolo(mode) {
   if (state._startingSolo) return;
   state._startingSolo = true;
   try {
+    state.garage?.stop();
     if (ui.loading) {
       ui.loading.classList.remove('fade-out');
       ui.loading.style.display = '';
@@ -1498,6 +1590,7 @@ async function startSolo(mode) {
 
     state.pendingMode = mode;
     state.currentRoom = null;
+    state._mpGridPrepared = false;
     const g = state.game;
     g.cameraMode = CAMERA_MODES.includes(settings.camera) ? settings.camera : '3d';
     g._raceCounted = false;
@@ -1507,11 +1600,12 @@ async function startSolo(mode) {
 
     const laps = (mode === 'practice' || mode === 'drift') ? 99 : (settings.soloLaps || MODES[mode]?.laps || 3);
     g.startSolo(mode, { laps, aiDifficulty: settings.aiDifficulty || 'pro' });
+    g.setMenuSuspended(false);
     g.snapCamera();
 
     state.inGame = true;
     state.paused = false;
-    if (settings.sound) stopMusic();
+    stopMusic();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 
     // Reveal canvas before forced render frames.
@@ -1552,13 +1646,15 @@ function quitToMenu() {
   }
   state.inGame = false;
   state.paused = false;
+  state._mpGridPrepared = false;
   state.game.resetToStart();
   state.game.clearRemotePlayers();
+  state.game.setMenuSuspended(true);
   stopRaceUi();
   ui.menuLayer.classList.remove('in-game');
   ui.pauseOverlay.classList.add('hidden');
   ui.resultsOverlay.classList.add('hidden');
-  if (settings.sound) startMusic();
+  if (settings.musicEnabled !== false) startMusic();
   showScreen('screen-home');
   fetchLeaderboard().catch(() => {});
   loadGlobalStats().catch(() => {});
@@ -1883,6 +1979,7 @@ function toggleAudioMute() {
   settings.sound = !settings.sound;
   saveSettings();
   syncSettingsUI();
+  applyVolumes();
   if (!settings.sound) {
     stopMusic();
     shutdownAudio();
@@ -1890,7 +1987,7 @@ function toggleAudioMute() {
     unlockAudio();
     applyVolumes();
     if (state.inGame && state.game?.raceStarted) startEngine(state.game.player?.carId || profile.vehicleId || 'apex');
-    else if (!state.inGame) startMusic();
+    else if (!state.inGame && settings.musicEnabled !== false) startMusic();
   }
   if (state.inGame) showRaceMessage(settings.sound ? 'AUDIO ON' : 'AUDIO MUTED', 800);
 }
@@ -2155,7 +2252,7 @@ function updateTouchControlsVisibility() {
 }
 
 /* ---------- Misc ---------- */
-['set-camera', 'set-zoom', 'set-rotate2d', 'set-touch', 'set-sound', 'set-minimap', 'set-shake'].forEach(id => {
+['set-camera', 'set-zoom', 'set-rotate2d', 'set-touch', 'set-sound', 'set-music-enabled', 'set-minimap', 'set-shake'].forEach(id => {
   const el = $(id);
   if (el) el.addEventListener('change', () => { $('settings-saved').textContent = ''; });
 });
