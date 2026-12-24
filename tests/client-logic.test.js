@@ -712,3 +712,47 @@ function garageVehicleDefaultsAreValid(garage) {
   return garage.vehicleId === 'vortex' && garage._wheel === 'disc' && garage._spoiler === 'lip'
     && garage._color === '#ff2bd6' && garage.car === null;
 }
+
+test('network client: offline requests fail fast without buffering and leave clears local room state', async () => {
+  const networkMod = await import(pathToFileURL(path.join(tmpDir, 'network.mjs')).href);
+  const net = new networkMod.Network();
+  net.playerId = 'p_net_test';
+
+  // Offline request must not emit a buffered Socket.IO event.
+  let emitted = false;
+  net.socket = { connected: false, emit() { emitted = true; } };
+  net._waitForConnection = async () => false;
+  const offline = await net._request('room:ready', { ready: true });
+  assert.equal(offline.ok, false);
+  assert.match(offline.error, /not connected/i);
+  assert.equal(emitted, false);
+
+  // Offline leave clears stored room state without emitting a delayed leave.
+  net.room = { code: 'ABCDE' };
+  net.roomCode = 'ABCDE';
+  const left = await net.leaveRoom();
+  assert.equal(left.ok, true);
+  assert.equal(net.room, null);
+  assert.equal(net.roomCode, null);
+  assert.equal(emitted, false);
+
+  // Connected request resolves through the ack callback.
+  delete net._waitForConnection;
+  net.socket = {
+    connected: true,
+    emit(event, payload, cb) {
+      if (event === 'room:ready') cb({ ok: true, room: { code: 'ABCDE', players: [] } });
+      else if (event === 'room:leave') cb({ ok: true });
+    },
+  };
+  const ready = await net._request('room:ready', { ready: true });
+  assert.equal(ready.ok, true);
+  assert.equal(ready.room.code, 'ABCDE');
+  assert.equal(await net._request('room:ready', {}, 60).then((r) => r.ok), true);
+
+  // A request that receives no ack times out gracefully.
+  net.socket.emit = () => {};
+  const timedOut = await net._request('room:ready', {}, 80);
+  assert.equal(timedOut.ok, false);
+  assert.match(timedOut.error, /did not respond|connection/i);
+});

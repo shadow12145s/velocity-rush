@@ -112,13 +112,36 @@ export class Network {
     return !!(this.socket && this.socket.connected);
   }
 
-  /** Emit with an ack callback, never hanging forever if the server is unreachable. */
-  _request(event, payload, timeoutMs = ACK_TIMEOUT_MS) {
+  /** Wait briefly for an in-progress connection before sending a request. */
+  _waitForConnection(timeoutMs = 3000) {
+    if (this.socket && this.socket.connected) return Promise.resolve(true);
+    const sock = this.connect();
     return new Promise((resolve) => {
-      if (!this.socket) {
-        resolve({ ok: false, error: 'Not connected.' });
-        return;
-      }
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        sock.off('connect', onConnect);
+        resolve(ok);
+      };
+      const onConnect = () => finish(true);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      sock.once('connect', onConnect);
+    });
+  }
+
+  /**
+   * Emit with an ack callback, never hanging forever if the server is
+   * unreachable. Requests made while offline fail fast instead of sitting in
+   * Socket.IO's send buffer and executing unexpectedly after a reconnect.
+   */
+  async _request(event, payload, timeoutMs = ACK_TIMEOUT_MS) {
+    const ready = await this._waitForConnection(2500);
+    if (!ready || !this.socket) {
+      return { ok: false, error: 'Not connected.' };
+    }
+    return new Promise((resolve) => {
       let settled = false;
       const finish = (res) => {
         if (settled) return;
@@ -142,7 +165,7 @@ export class Network {
 
   getLeaderboard() {
     this.connect();
-    this.socket.emit('leaderboard:get');
+    if (this.socket?.connected) this.socket.emit('leaderboard:get');
   }
 
   async quickMatch(payload) {
@@ -192,15 +215,23 @@ export class Network {
   }
 
   leaveRoom() {
-    if (!this.socket) return Promise.resolve({ ok: true });
+    const clearLocal = () => {
+      this.room = null;
+      this.roomCode = null;
+      storeRoom(null);
+    };
+    // Offline: clear locally without buffering a delayed room:leave that could
+    // fire after the next reconnect rejoin.
+    if (!this.socket || !this.socket.connected) {
+      clearLocal();
+      return Promise.resolve({ ok: true });
+    }
     return new Promise((resolve) => {
       let settled = false;
       const done = (res) => {
         if (settled) return;
         settled = true;
-        this.room = null;
-        this.roomCode = null;
-        storeRoom(null);
+        clearLocal();
         resolve(res || { ok: true });
       };
       this.socket.emit('room:leave', {}, done);

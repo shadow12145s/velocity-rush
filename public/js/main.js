@@ -1155,7 +1155,9 @@ function handleRaceFinished(payload) {
   `).join('');
 
   // Rewards (local prediction; the server persists authoritative XP on save).
-  const myDrift = payload.driftScore || 0;
+  const myDrift = payload.driftScore != null
+    ? payload.driftScore
+    : (standings.find(s => s.id === localId)?.driftScore || 0);
   const xp = xpForResult({
     position: me?.position || 1,
     finished: !!(me && me.finished),

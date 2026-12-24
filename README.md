@@ -120,9 +120,9 @@ velocity-rush/
 │       ├── config.js             # ESM bridge over globalThis.VR_CONFIG
 │       └── state.js              # Profile/settings/local stats defaults + persistence, formatting, device + id helpers
 ├── tests/
-│   ├── room.test.js              # 8 unit tests (grid, checkpoints, laps/finish, anti-cheat, reverse, host transfer)
-│   ├── client-logic.test.js      # 12 tests (real client modules in Node: render, laps, physics, cameras x4, quality, garage, AI-ready game)
-│   ├── integration.test.js       # 4 end-to-end server/socket tests (static, lobby, race, reconnect)
+│   ├── room.test.js              # 9 unit tests (grid, checkpoints, laps/finish, anti-cheat, reverse, host transfer, ghost cleanup)
+│   ├── client-logic.test.js      # 13 tests (real client modules in Node: render, laps, physics, cameras x4, quality, garage, network client)
+│   ├── integration.test.js       # 5 end-to-end server/socket tests (static, lobby, 2P race, reconnect, full 4P race)
 │   └── v3.test.js                # 4 tests (config, XP/levels, /api/solo-result + /api/stats persistence, quick match 4-player + drift rate limit)
 └── data/
     └── velocity-rush.db          # Created at runtime
@@ -132,7 +132,7 @@ velocity-rush/
 
 - **New:** `shared/config.js`, `public/js/config.js`, `public/js/physics.js`, `public/js/camera.js`, `public/js/lap.js`, `public/js/ai.js`, `public/js/environments.js`, `public/js/effects.js`, `public/js/garage.js`, `tests/v3.test.js`.
 - **Rewritten/heavily upgraded:** `public/js/game.js`, `public/js/track.js`, `public/js/car.js`, `public/js/audio.js`, `public/js/main.js`, `public/js/state.js`, `public/js/network.js`, `public/index.html`, `public/css/style.css`, `server/index.js`, `server/room.js`, `server/db.js`, `package.json`, `tests/client-logic.test.js`, `README.md`.
-- **Unchanged:** `server/track.js`, `public/vendor/three.module.js`, `tests/room.test.js`.
+- **Unchanged:** `server/track.js`, `public/vendor/three.module.js`.
 - The original v1 source was backed up before edits (outside the project tree).
 
 ---
@@ -361,13 +361,13 @@ Pause freezes physics/timer/car in solo modes (race/lap clocks are compensated o
 npm test
 ```
 
-Runs `node --test tests/*.test.js` — **28 automated tests** (≈ 45–50 s). Integration suites spawn their own server on random ports with temporary DB files under the OS temp directory, so `data/velocity-rush.db` stays clean and no server needs to be running.
+Runs `node --test tests/*.test.js` — **31 automated tests** (≈ 65–80 s). Integration suites spawn their own server on random ports with temporary DB files under the OS temp directory, so `data/velocity-rush.db` stays clean and no server needs to be running.
 
 | Suite | Tests | Coverage |
 |---|---|---|
-| `tests/room.test.js` | 8 | Grid placement behind line and inside bounds; no false checkpoint credit; 3-lap finish on 4th crossing; out-of-order checkpoint rejection; teleport/off-track rejection; `setGrid` reseating; reversing never credits; host transfer/readiness |
-| `tests/client-logic.test.js` | 12 | Real client modules in Node (WebGL/DOM stubs): `render()` path; lap/checkpoint logic incl. reverse/skip; multiplayer post-finish streaming; idempotent standings/finish + local stats; replay without double-count; live quality rebuild/dispose; physics (accel, nitro, steering, handbrake drift, brake→reverse, off-track drag, car push-out, barrier containment); practice best lap; 3D→2D→3D transitions; **4 camera modes (3D/FPV/hood/2D) smooth transitions with shared race state**; **garage: 5 vehicles build valid distinct meshes, paint/wheel/spoiler options, graceful no-WebGL fallback, profile/settings defaults** |
-| `tests/integration.test.js` | 4 | Real server process: static site + track + solo validation + leaderboard; lobby errors/capacity/host transfer/auto-countdown/cancel; full 2-player race with cheat rejection, live sync, finish, persistence, rematch; disconnect/rejoin/takeover/finished-room replay |
+| `tests/room.test.js` | 9 | Grid placement behind line and inside bounds; no false checkpoint credit; 3-lap finish on 4th crossing; out-of-order checkpoint rejection; teleport/off-track rejection; `setGrid` reseating; reversing never credits; host transfer/readiness; **rematch prunes offline ghosts and host transfer skips offline racers** |
+| `tests/client-logic.test.js` | 13 | Real client modules in Node (WebGL/DOM stubs): `render()` path; lap/checkpoint logic incl. reverse/skip; multiplayer post-finish streaming; idempotent standings/finish + local stats; replay without double-count; live quality rebuild/dispose; physics (accel, nitro, steering, handbrake drift, brake→reverse, off-track drag, car push-out, barrier containment); practice best lap; 3D→2D→3D transitions; **4 camera modes (3D/FPV/hood/2D) smooth transitions with shared race state**; **garage: 5 vehicles build valid distinct meshes, paint/wheel/spoiler options, graceful no-WebGL fallback, profile/settings defaults**; **network client offline fail-fast (no buffered requests), offline leave clears room state, ack/timeout handling** |
+| `tests/integration.test.js` | 5 | Real server process: static site + multiplayer UI hooks + track + solo validation + leaderboard; lobby errors/capacity/host transfer/auto-countdown/cancel; full 2-player race with cheat rejection, live sync, finish, persistence, rematch; disconnect/rejoin/takeover/finished-room replay; **full 4-player race: join by code, fifth-player rejection, ready/unready toggles, 4-way live state sync, mid-race drop/DNF, leaderboard+stats XP accuracy, host rematch prunes ghost, freed slot rejoin** |
 | `tests/v3.test.js` | 4 | Shared config (5 distinct vehicles, 5 environments, 4 cameras, 7 modes, XP/level math); persistent XP/stats/vehicle/environment/drift totals via `/api/solo-result` + `/api/stats` + XP ranking; quick match fills public lobby up to 4 then opens new room; room metadata + `race:go.environment`; server drift-score growth rate limit |
 
 Manual smoke checks:
@@ -420,7 +420,7 @@ curl -s http://localhost:3000/api/leaderboard
 - Mobile: landscape layout, touch controls incl. drift, compact touch-mode HUD, rotate prompt, adaptive quality.
 
 ### Tested (automated, passing in this environment)
-- `npm test`: 28/28 passing (suites listed in §11).
+- `npm test`: 31/31 passing (suites listed in §11).
 - ESM syntax check on every `public/js/*.js` module; CommonJS `node --check` on server/tests files.
 - HTML ID audit: every element id referenced by `public/js/main.js` exists in `public/index.html`.
 - REST smoke checks (`/`, `/api/config`, `/api/track`, `/api/leaderboard`, `/api/stats`) exercised by tests.
@@ -433,3 +433,43 @@ curl -s http://localhost:3000/api/leaderboard
 - Live deployment behind a real reverse proxy/HTTPS.
 
 Use §8 and §9 to run the manual browser/device verification.
+
+---
+
+## 15. Multiplayer Repair Audit (final pass)
+
+Audit result: the Multiplayer menu, lobby UI, Socket.IO server and 4-player protocol were already present; no missing imports, dependencies or disabled buttons were found. The pass below fixed real edge-case bugs uncovered by protocol testing and added end-to-end coverage for the full 4-player flow.
+
+### Bugs found and fixed
+
+1. **Rematch revived offline racers as ghosts** (`server/room.js`): `resetForRace()` forced `connected = true` on every player, so a driver who dropped mid-race came back as an always-connected ghost that occupied a grid slot and made the server wait forever for a finish. It now removes disconnected racers before resetting the lobby, repairs `hostId` if needed and puts remaining connected drivers back on the grid.
+2. **Host could transfer to an offline ghost** (`server/room.js`): `removePlayer()` picked the first Map entry, connected or not (relevant in finished rooms with DNF ghosts). It now prefers a connected racer and falls back to any remaining player only when nobody is connected.
+3. **Finished rooms with only offline ghosts were never released** (`server/index.js`): leaving a finished room removed the last connected socket but left ghost entries so `players.size` never reached zero. The room is now scheduled for cleanup after the last connected player leaves (kept briefly so result reconnects still work).
+4. **`allReady()` ignored connection state** (`server/room.js`): now requires every player to be both connected and ready before auto-start.
+5. **DNF/unfinished race results were not counted as races** (`server/db.js`): the `player_stats` upsert passed `finished ? 1 : 0` into the `races` column, so a mid-race disconnect/DNF recorded `races += 0`. Every saved result now increments `races` by 1 (wins/podiums still require `finished`). XP for DNF/laps remains awarded as before.
+6. **Offline Socket.IO requests were buffered** (`public/js/network.js`): emitting `room:create`/`room:join`/`room:leave` while disconnected queued packets that could execute unexpectedly after a reconnect (e.g. a delayed `room:leave` cancelling a fresh rejoin). `_request()` now waits briefly for connection and fails fast with `Not connected.` when offline; `leaveRoom()` while offline clears local room state without emitting; `getLeaderboard()`/`joinLobby()` only emit when connected.
+7. **Multiplayer results XP preview ignored drift score** (`public/js/main.js`): server standings carry `driftScore`, but the local reward preview looked only at `payload.driftScore` (solo field). It now falls back to the local player's standings `driftScore`.
+
+### Audited and verified OK (no change needed)
+
+- **Menu/UI:** `screen-multiplayer` and `screen-lobby` exist with Quick Match, Create Room, Join by Code, open-rooms list, max-players/laps/environment/private controls, player cards, room code + copy, Ready/Unready toggle, host-only Start Race, leave button, host/guest notes and connection badge. All IDs referenced by `main.js` exist in `index.html`; buttons are wired in `setupLobbyActions()` / `setupMenuActions()`.
+- **Real online play:** Socket.IO WebSocket with polling fallback; distinct per-tab `playerId` (`sessionStorage`); join/create/quick-match by room code; server-authoritative checkpoint/lap/finish validation; live state relay; disconnect/rejoin and stale-socket takeover; finished-room result replay; duplicate `endRace` guard.
+- **CORS / URLs:** Socket.IO uses `cors: { origin: '*' }`; REST and static files are same-origin from Express, so no CORS preflight is required. Frontend uses relative `/api/...` and same-origin `io()` — no hardcoded `localhost` URLs in client code. Production deploy is same-origin behind HTTPS/WSS reverse proxy with `PORT`; optional `VR_DB_PATH` selects persistent SQLite storage.
+- **Environment variables:** `PORT` (default `3000`) and `VR_DB_PATH` (default `data/velocity-rush.db`, `:memory:` supported) are the only required variables. No external credentials/services.
+- **Install/run:** `npm install`, `npm start`; server serves both backend and frontend. No separate frontend build/dev server is required.
+
+### Automated multiplayer test results (31/31 passing)
+
+| Required scenario | Coverage | Result |
+|---|---|---|
+| Create a room | Integration lobby + 4P test; private/public room creation, metadata, code format | Pass |
+| Join using room code | Integration lobby + 4P test (`room:join` by code; unknown/full/duplicate errors) | Pass |
+| Connect 4 different players | Integration 4P race test; 4 distinct player IDs join by code and receive 4-way state | Pass |
+| Attempt to join with a fifth player | 4P test (`Room is full.`) + v3 quick-match test (fifth gets fresh room) | Pass |
+| Ready and unready players | 4P test toggles Ready→Unready for host and guest; no countdown until all ready | Pass |
+| Start a race | Auto-countdown on all ready + host `room:start`; countdown 3-2-1 and `race:go` synchronized | Pass |
+| Synchronized movement | Each of 4 clients receives live `player:state` from all 3 opponents; server anti-teleport/off-track validation | Pass |
+| Disconnect and reconnect | Integration reconnect test: disconnect notify, offline flag, rejoin stable ID, stale-socket takeover, finish | Pass |
+| Finish race and leaderboard | 4P test: three finish + one DNF; standings, XP/stats rows, leaderboard top/recent; rematch prunes ghost; freed slot rejoin | Pass |
+
+Manual real-browser/phone verification (4 human tabs on LAN, touch/HUD visuals, audio, WebGL FPS) still requires a browser and is listed as unverified in §14.

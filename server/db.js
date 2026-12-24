@@ -169,12 +169,13 @@ function saveRaceResults(roomCode, mode, results, meta = {}) {
       );
 
       // Upsert persistent profile stats once per player per race result.
+      // Every saved result counts as a race, including DNF/disconnected racers.
       upsertStats.run(
         r.id,
         r.name,
         xp,
         CONFIG.levelForXp(xp), // recomputed below against accumulated XP
-        finished ? 1 : 0,
+        1,
         finished && r.position === 1 ? 1 : 0,
         finished && r.position <= 3 ? 1 : 0,
         bestLapMs,

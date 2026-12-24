@@ -14,6 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { io: Client } = require('socket.io-client');
 const { TRACK } = require('../server/track');
+const CONFIG = require('../shared/config');
 
 const PORT = 3400 + Math.floor(Math.random() * 400);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -189,6 +190,14 @@ test('static site, canonical track and solo result validation', async () => {
   const html = await home.text();
   assert.match(html, /id="game-canvas"/);
   assert.match(html, /id="touch-controls"/);
+  // Multiplayer menu + lobby controls required for a complete online flow.
+  for (const id of [
+    'screen-multiplayer', 'btn-quick-match', 'btn-create-room', 'btn-join-code', 'mp-code',
+    'mp-max', 'mp-private', 'room-list', 'screen-lobby', 'lobby-player-list',
+    'btn-ready', 'btn-start-race', 'btn-leave-room',
+  ]) {
+    assert.match(html, new RegExp(`id="${id}"`), `missing multiplayer UI element #${id}`);
+  }
 
   const trackRes = await fetch(`${BASE}/api/track`);
   assert.equal(trackRes.status, 200);
@@ -641,4 +650,180 @@ test('race: disconnect notification, rejoin with stable id, and stale-socket tak
     if (B3) disconnectClient(B3);
     if (B4) disconnectClient(B4);
   }
+});
+
+/* ---------- 5. Full 4-player race, fifth-player rejection, ready toggles, ghost cleanup ---------- */
+
+test('race: four real players, ready/unready, fifth-player rejection, live sync, mid-race drop, results and rematch', async () => {
+  const A = await connectClient();
+  const B = await connectClient();
+  const C = await connectClient();
+  const D = await connectClient();
+  const E = await connectClient();
+  const suffix = Date.now().toString(36);
+  const id = (k) => `quad_${k}_${suffix}`;
+  const idA = id('a'), idB = id('b'), idC = id('c'), idD = id('d'), idE = id('e');
+  const names = { [idA]: 'Quad Alice', [idB]: 'Quad Bob', [idC]: 'Quad Cara', [idD]: 'Quad Dan' };
+
+  const created = await createRoom(A, {
+    playerName: names[idA], playerId: idA, roomName: 'Four Player Grid', totalLaps: 1, maxPlayers: 4,
+    isPrivate: true, environment: 'digital_circuit', carColor: '#00e5ff', carId: 'apex',
+  });
+  const code = created.room.code;
+  assert.equal(created.room.environment, 'digital_circuit');
+  await joinRoom(B, code, idB, names[idB], '#ff2bd6');
+  await joinRoom(C, code, idC, names[idC], '#2b8cff');
+  const fourth = await joinRoom(D, code, idD, names[idD], '#ffb02e');
+  assert.equal(fourth.room.playerCount, 4);
+
+  // Fifth driver is rejected at the 4-player cap.
+  let r = await emit(E.socket, 'room:join', { code, playerId: idE, playerName: 'Quad Eve' });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /full/i);
+
+  // Ready / unready toggles work and unready drivers do not start the race.
+  r = await emit(A.socket, 'room:ready', { ready: true });
+  assert.equal(r.ok, true);
+  assert.equal(r.room.players.find((p) => p.id === idA).ready, true);
+  r = await emit(A.socket, 'room:ready', { ready: false });
+  assert.equal(r.ok, true);
+  assert.equal(r.room.players.find((p) => p.id === idA).ready, false);
+  r = await emit(B.socket, 'room:ready', { ready: true });
+  assert.equal(r.room.players.find((p) => p.id === idB).ready, true);
+  r = await emit(B.socket, 'room:ready', { ready: false });
+  assert.equal(r.room.players.find((p) => p.id === idB).ready, false);
+
+  await emit(A.socket, 'room:ready', { ready: true });
+  await emit(B.socket, 'room:ready', { ready: true });
+  await emit(C.socket, 'room:ready', { ready: true });
+  await sleep(350);
+  assert.equal(A.countdowns.length, 0, 'countdown must wait for the last driver');
+  assert.equal(A.room.state, 'lobby');
+
+  // Last driver readies -> automatic synchronized countdown for all four.
+  const goWaiters = [A, B, C, D].map((tr) => once(tr.socket, 'race:go', 8000));
+  r = await emit(D.socket, 'room:ready', { ready: true });
+  assert.equal(r.ok, true);
+  const goPayloads = await Promise.all(goWaiters);
+  for (const payload of goPayloads) {
+    assert.equal(payload.totalLaps, 1);
+    assert.equal(payload.environment, 'digital_circuit');
+    assert.equal(payload.track.totalLength, TRACK.totalLength);
+    assert.equal(typeof payload.serverNow, 'number');
+  }
+  await waitUntil(
+    () => A.room && B.room && C.room && D.room
+      && [A, B, C, D].every((tr) => tr.room.state === 'racing'),
+    2500, 'all four clients racing',
+  );
+  for (const tr of [A, B, C, D]) assert.ok(tr.countdowns.length >= 3, 'each client saw 3-2-1');
+
+  const grid = {};
+  for (const pid of [idA, idB, idC, idD]) grid[pid] = A.room.players.find((p) => p.id === pid);
+  const drivers = [A, B, C, D].map((tr, i) => makeDriver(tr.socket, grid[[idA, idB, idC, idD][i]]));
+  try {
+    for (const driver of drivers) { driver.start(); await sleep(25); }
+
+    // Every client sees live state from all three opponents.
+    await waitUntil(() => [A, B, C, D].every((tr) => tr.states.size >= 3), 5000, 'four-way live state sync');
+    const seenD = A.states.get(idD);
+    assert.ok(seenD && Number.isFinite(seenD.x) && Number.isFinite(seenD.z));
+    assert.ok(seenD.speed > 50, `expected live speed update, got ${seenD.speed}`);
+    for (const tr of [A, B, C, D]) {
+      for (const other of [idA, idB, idC, idD]) {
+        if (other !== [idA, idB, idC, idD][[A, B, C, D].indexOf(tr)]) {
+          assert.ok(tr.states.has(other), 'each racer receives every opponent transform');
+        }
+      }
+    }
+
+    // Driver D drops mid-race and never reconnects. The remaining three finish;
+    // D is classified as DNF and retained in the room as an offline ghost.
+    drivers[3].stop();
+    const leftBefore = A.leftCount;
+    disconnectClient(D);
+    await waitUntil(() => A.leftCount > leftBefore && A.lastLeft && A.lastLeft.id === idD, 3000, 'D disconnect broadcast');
+    await waitUntil(() => A.room.players.find((p) => p.id === idD)?.connected === false, 2500, 'D marked offline');
+
+    await waitUntil(() => A.finished && B.finished && C.finished, 35000, 'three finishers complete the race');
+  } finally {
+    for (const driver of drivers) driver.stop();
+  }
+
+  await waitUntil(() => A.room.state === 'finished' && C.room.state === 'finished', 2000, 'finished room state');
+  const finA = A.finished;
+  const finC = C.finished;
+  assert.equal(finA.roomCode, code);
+  assert.equal(finA.standings.length, 4);
+  assert.deepEqual(finA.standings, finC.standings);
+  const byId = Object.fromEntries(finA.standings.map((s) => [s.id, s]));
+  for (const pid of [idA, idB, idC]) {
+    assert.equal(byId[pid].finished, true);
+    assert.equal(byId[pid].lap, 1);
+    assert.ok(byId[pid].finishTimeMs > 12000);
+    assert.ok(byId[pid].bestLapMs > 12000);
+  }
+  assert.equal(byId[idD].finished, false, 'disconnected driver is DNF');
+  assert.deepEqual(finA.standings.map((s) => s.position).sort(), [1, 2, 3, 4]);
+  assert.equal(byId[idD].position, 4);
+
+  // Persistent leaderboard / stats reflect the server-authoritative result.
+  const lb = await (await fetch(`${BASE}/api/leaderboard`)).json();
+  const recent4 = lb.recent.slice(0, 4).map((x) => x.player_name).sort();
+  assert.deepEqual(recent4, ['Quad Alice', 'Quad Bob', 'Quad Cara', 'Quad Dan']);
+  assert.equal(lb.recent.slice(0, 4).every((x) => x.mode === 'multiplayer'), true);
+  for (const pid of [idA, idB, idC]) {
+    const row = lb.top.find((x) => x.player_name === names[pid]);
+    assert.ok(row, `${names[pid]} should be on the global leaderboard`);
+    assert.equal(row.wins, byId[pid].position === 1 ? 1 : 0);
+    assert.equal(row.races, 1);
+    const stats = (await (await fetch(`${BASE}/api/stats?playerId=${encodeURIComponent(pid)}&name=${encodeURIComponent(names[pid])}`)).json()).stats;
+    assert.ok(stats);
+    assert.equal(stats.races, 1);
+    assert.equal(stats.wins, byId[pid].position === 1 ? 1 : 0);
+    assert.equal(stats.xp, CONFIG.xpForResult({
+      position: byId[pid].position, finished: true, lapsCompleted: 1, mode: 'multiplayer',
+    }));
+  }
+  assert.equal(lb.top.some((x) => x.player_name === names[idD]), false, 'DNF driver must not get leaderboard wins');
+  const dStats = (await (await fetch(`${BASE}/api/stats?playerId=${encodeURIComponent(idD)}&name=${encodeURIComponent(names[idD])}`)).json()).stats;
+  assert.ok(dStats);
+  assert.equal(dStats.races, 1);
+  assert.equal(dStats.wins, 0);
+  assert.equal(dStats.xp, CONFIG.xpForResult({
+    position: 4, finished: false, lapsCompleted: byId[idD].lap, mode: 'multiplayer',
+  }));
+
+  // Host rematch: offline D must be pruned, not revived as a ghost racer.
+  const rematchBefore = { A: A.rematchCount, B: B.rematchCount, C: C.rematchCount };
+  A.socket.emit('room:request-rematch');
+  await waitUntil(
+    () => A.rematchCount > rematchBefore.A && B.rematchCount > rematchBefore.B && C.rematchCount > rematchBefore.C,
+    2500, 'rematch broadcast to connected racers',
+  );
+  await waitUntil(
+    () => A.room.state === 'lobby' && A.room.playerCount === 3 && B.room.playerCount === 3,
+    2500, 'lobby after rematch',
+  );
+  assert.deepEqual(A.room.players.map((p) => p.id).sort(), [idA, idB, idC].sort());
+  assert.equal(A.room.players.some((p) => p.id === idD), false, 'ghost removed on rematch');
+  assert.equal(A.room.players.every((p) => p.ready === false && p.connected === true), true);
+  assert.equal(A.room.hostId, idA);
+
+  // The freed slot can now be filled by a real fifth driver, and D's old id
+  // can no longer rejoin/impersonate a racer in this room.
+  const evesJoin = await joinRoom(E, code, idE, 'Quad Eve', '#7dffb0');
+  assert.equal(evesJoin.room.playerCount, 4);
+  assert.equal(evesJoin.room.players.some((p) => p.id === idE), true);
+  assert.equal(await emit(E.socket, 'room:rejoin', { code, playerId: idD }).then((x) => x.ok), false);
+  const countdownsBefore = A.countdowns.length;
+  r = await emit(B.socket, 'room:ready', { ready: true });
+  assert.equal(r.ok, true);
+  await sleep(300);
+  assert.equal(A.countdowns.length, countdownsBefore, 'one ready driver in the new lobby must not auto-start');
+
+  for (const tr of [A, B, C, E]) {
+    try { await emit(tr.socket, 'room:leave', {}); } catch { /* ignore */ }
+  }
+  for (const tr of [A, B, C, D, E]) disconnectClient(tr);
 });

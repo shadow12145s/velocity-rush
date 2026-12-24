@@ -150,7 +150,10 @@ class Room {
     const p = this.players.get(playerId);
     this.players.delete(playerId);
     if (this.hostId === playerId) {
-      const next = this.players.values().next().value;
+      // Hand the lobby to a connected driver first; only fall back to an
+      // offline racer (e.g. a finished-race ghost) when nobody is connected.
+      const next = Array.from(this.players.values()).find((x) => x.connected)
+        || this.players.values().next().value;
       this.hostId = next ? next.id : null;
     }
     return p;
@@ -166,7 +169,7 @@ class Room {
   allReady() {
     if (this.players.size < 1) return false;
     for (const p of this.players.values()) {
-      if (!p.ready) return false;
+      if (!p.connected || !p.ready) return false;
     }
     return true;
   }
@@ -319,9 +322,19 @@ class Room {
   }
 
   resetForRace() {
+    // Drop drivers whose socket dropped during the race and never rejoined.
+    // Without this, a rematch would revive them as always-connected ghosts that
+    // block auto-start, occupy grid slots and make the server wait for a finish
+    // that can never arrive.
+    for (const [id, p] of Array.from(this.players.entries())) {
+      if (!p.connected) this.removePlayer(id);
+    }
+    if (this.hostId && !this.players.has(this.hostId)) {
+      const next = this.players.values().next().value;
+      this.hostId = next ? next.id : null;
+    }
     for (const p of this.players.values()) {
       p.ready = false;
-      p.connected = true;
     }
     this.setGrid();
     this.state = 'lobby';

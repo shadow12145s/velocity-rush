@@ -230,3 +230,27 @@ test('host transfer and readiness', () => {
   assert.equal(room.raceStartAt, null);
   assert.equal(Array.from(room.players.values()).every((p) => p.ready === false), true);
 });
+
+test('rematch drops disconnected ghosts and host falls back to a connected driver', () => {
+  const room = makeRoom();
+  room.addPlayer('p_c', 'Cara', '#3dff8b', 'sock-c');
+  room.setGrid();
+  room.state = 'racing';
+  room.raceStartAt = Date.now() - 5000;
+  room.players.get('p_b').connected = false; // dropped mid-race
+  room.players.get('p_a').ready = true;
+  room.players.get('p_c').ready = true;
+  assert.equal(room.allReady(), false, 'offline racers must block all-ready');
+
+  // p_b was inserted before p_c; host transfer must skip the offline p_b.
+  room.removePlayer('p_a');
+  assert.equal(room.hostId, 'p_c');
+
+  room.resetForRace();
+  assert.deepEqual(Array.from(room.players.keys()), ['p_c'], 'offline ghost is pruned on rematch');
+  assert.equal(room.state, 'lobby');
+  assert.equal(room.hostId, 'p_c');
+  assert.equal(room.raceStartAt, null);
+  assert.equal(room.players.get('p_c').ready, false);
+  assert.ok(getTrackProgress(room.players.get('p_c').x, room.players.get('p_c').z).progress > TRACK.totalLength * 0.95);
+});

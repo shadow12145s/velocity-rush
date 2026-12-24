@@ -355,6 +355,11 @@ function leaveCurrentRoom(sock, reason) {
     for (const p of room.players.values()) p.ready = false;
     io.to(code).emit('race:countdown-cancelled');
   }
+  if (room.state === 'finished' && connectedPlayers(room).length === 0) {
+    // Only offline racers remain; keep the room briefly for result reconnects,
+    // then release it instead of leaking it forever.
+    scheduleRoomCleanup(code, FINISHED_ROOM_CLEANUP_MS);
+  }
   emitRoomState(room);
   broadcastRoomList();
 }
