@@ -32,6 +32,18 @@
   <!-- 3D canvas mount -->
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
+
+    <!-- Canvas error overlay — shown when WebGL rendering fails. -->
+    <div id="canvas-error" class="canvas-error" role="alert" aria-live="polite">
+      <div class="canvas-error-card">
+        <div class="canvas-error-title">Rendering Error</div>
+        <div class="canvas-error-message" id="canvas-error-message"></div>
+        <button class="canvas-error-btn" id="canvas-error-retry">
+          RETRY
+        </button>
+      </div>
+    </div>
+
     <div id="speed-fx" class="speed-fx" aria-hidden="true"></div>
     <div id="cinematic-bars" class="cinematic-bars" aria-hidden="true"><i></i><i></i></div>
 

@@ -52,6 +52,9 @@ const ui = {
   startupErrorMessage: $('startup-error-message'),
   btnStartupRetry: $('btn-startup-retry'),
   btnStartupDismiss: $('btn-startup-dismiss'),
+  canvasError: $('canvas-error'),
+  canvasErrorMessage: $('canvas-error-message'),
+  btnCanvasErrorRetry: $('canvas-error-retry'),
 };
 
 const state = {
@@ -66,6 +69,7 @@ const state = {
   garageVehicleId: profile.vehicleId || 'apex',
   fullscreen: null,
   startupError: null,
+  canvasError: null,
   _firstFrameRendered: false,
 };
 
@@ -101,6 +105,8 @@ async function boot() {
   setupFullscreen();
   setupNetworkHandlers();
   setupStartupErrorHandlers();
+  setupCanvasErrorHandlers();
+  setupGlobalErrorHandlers();
 
   setLoading(10, 'Loading track geometry...');
   await loadTrack();
@@ -139,7 +145,18 @@ async function boot() {
   loadGlobalStats().catch(() => {});
 
   setLoading(100, 'Ready');
-  setTimeout(() => { ui.loading.classList.add('fade-out'); }, 450);
+
+  // Render first frame before hiding loading screen so the canvas is never blank.
+  state.game.resize(true);
+  state.game.forceRender();
+
+  // Start the animation loop (guaranteed single loop via _running guard).
+  state.game.run();
+  ui.hud.classList.add('hidden');
+
+  // Hide loading screen only after first frame has rendered.
+  await new Promise((r) => setTimeout(r, 300));
+  ui.loading.classList.add('fade-out');
 
   // Audio requires a user gesture to start. Unlock SFX + ambient music once.
   let audioUnlocked = false;
@@ -156,9 +173,6 @@ async function boot() {
   window.addEventListener('pointerdown', unlock);
   window.addEventListener('keydown', unlock);
   window.addEventListener('touchstart', unlock);
-
-  state.game.run();
-  ui.hud.classList.add('hidden');
 }
 
 function setLoading(pct, text) {
@@ -551,6 +565,49 @@ function setupStartupErrorHandlers() {
       hideStartupError();
     });
   }
+}
+
+/* ---------- Canvas error UI (shown when rendering fails) ---------- */
+function showCanvasError(message) {
+  state.canvasError = message;
+  if (ui.canvasErrorMessage) ui.canvasErrorMessage.textContent = message;
+  if (ui.canvasError) ui.canvasError.classList.add('visible');
+  if (ui.canvas) ui.canvas.style.opacity = '0.3';
+}
+
+function hideCanvasError() {
+  state.canvasError = null;
+  if (ui.canvasError) ui.canvasError.classList.remove('visible');
+  if (ui.canvas) ui.canvas.style.opacity = '';
+}
+
+function setupCanvasErrorHandlers() {
+  if (ui.btnCanvasErrorRetry) {
+    ui.btnCanvasErrorRetry.addEventListener('click', () => {
+      hideCanvasError();
+      // Retry: re-run boot() to re-initialize the game engine.
+      boot().catch((err) => {
+        console.error('Canvas error retry failed:', err);
+        showCanvasError(err && err.message ? err.message : 'Retry failed. Refresh the page.');
+      });
+    });
+  }
+}
+
+/* ---------- Global error safety net ---------- */
+function setupGlobalErrorHandlers() {
+  window.addEventListener('unhandledrejection', (ev) => {
+    console.error('Unhandled promise rejection:', ev.reason);
+    const msg = ev.reason && ev.reason.message ? ev.reason.message : 'An unexpected error occurred.';
+    showCanvasError(msg);
+    ev.preventDefault();
+  });
+  window.addEventListener('error', (ev) => {
+    console.error('Uncaught error:', ev.message, ev.filename, ev.lineno);
+    const msg = ev.message || 'An unexpected error occurred.';
+    showCanvasError(msg);
+    ev.preventDefault();
+  });
 }
 
 function updateFullscreenUi(isFs) {
@@ -1304,13 +1361,19 @@ async function startSolo(mode) {
   if (settings.sound) stopMusic();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 
-  // Force a resize+render so the canvas is ready before we reveal it.
+  // Reveal the canvas BEFORE rendering: hide the menu layer so the WebGL
+  // canvas is visible to the user. This prevents a black screen if the
+  // first render happens while the menu is still covering the canvas.
+  ui.menuLayer.classList.add('in-game');
+
+  // Force multiple render frames so the canvas is never blank.
   g.resize(true);
+  g.forceRender();
+  g.forceRender();
   g.forceRender();
   state._firstFrameRendered = true;
 
-  // Now it is safe to reveal the game canvas and HUD.
-  ui.menuLayer.classList.add('in-game');
+  // Show HUD and apply settings.
   ui.hud.classList.remove('hidden');
   ui.resultsOverlay.classList.add('hidden');
   ui.pauseOverlay.classList.add('hidden');
@@ -1320,7 +1383,7 @@ async function startSolo(mode) {
 
   if (ui.loading) {
     setLoading(100, 'Ready');
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 300));
     ui.loading.classList.add('fade-out');
   }
 
