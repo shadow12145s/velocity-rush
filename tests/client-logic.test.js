@@ -645,11 +645,11 @@ test('camera: four modes (3D chase, FPV cockpit, hood, 2D top-down) transition s
   assert.ok(snap.position.isVector3 && snap.quaternion.isQuaternion);
 });
 
-test('garage: five vehicles build distinct car meshes with paint/wheel/spoiler options and degrade gracefully without WebGL', async () => {
+test('garage: ten vehicles build distinct car meshes with paint/wheel/spoiler options and degrade gracefully without WebGL', async () => {
   const carMod = await import(pathToFileURL(path.join(tmpDir, 'car.mjs')).href);
   const garageMod = await import(pathToFileURL(path.join(tmpDir, 'garage.mjs')).href);
   const { VEHICLE_LIST } = await import(pathToFileURL(path.join(tmpDir, 'config.mjs')).href);
-  assert.equal(VEHICLE_LIST.length, 5);
+  assert.equal(VEHICLE_LIST.length, 10);
 
   const count = (obj) => { let n = 0; obj.traverse((o) => { if (o.isMesh) n++; }); return n; };
   const sizes = new Set();

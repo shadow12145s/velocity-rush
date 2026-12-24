@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0a0c10" />
-  <title>VELOCITY RUSH 3.0 — Neon Multiplayer Racing</title>
+  <title>VELOCITY RUSH 4.0 — Neon Multiplayer Racing</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -125,6 +125,7 @@
             <div class="gear-value" id="hud-gear">N</div>
           </div>
           <div class="lap-times">
+            <div class="lap-time-row"><span>CURRENT</span><span id="hud-cur-lap">00:00.000</span></div>
             <div class="lap-time-row"><span>BEST LAP</span><span id="hud-best-lap">--:--.---</span></div>
             <div class="lap-time-row"><span>LAST LAP</span><span id="hud-last-lap">--:--.---</span></div>
           </div>
@@ -204,7 +205,7 @@
     <header class="menu-header">
       <div class="brand">
         <div class="brand-mark">VR</div>
-        <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">3.0</span></div>
+        <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">4.0</span></div>
       </div>
       <div class="header-right">
         <button class="fs-btn menu-fs-btn" id="btn-fullscreen-menu" data-fullscreen-toggle aria-label="Toggle fullscreen" aria-pressed="false" title="Fullscreen (F)">
@@ -222,31 +223,50 @@
       </div>
     </header>
 
+    <!-- Responsive dashboard bottom navigation (real in-app routing) -->
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation">
+      <button class="bottom-nav-item active" data-screen="screen-home"><span class="bn-icon">⌂</span><span>HOME</span></button>
+      <button class="bottom-nav-item" data-screen="screen-modes"><span class="bn-icon">▶</span><span>RACE</span></button>
+      <button class="bottom-nav-item" data-screen="screen-multiplayer"><span class="bn-icon">◈</span><span>ONLINE</span></button>
+      <button class="bottom-nav-item" data-screen="screen-collection"><span class="bn-icon">⌁</span><span>CARS</span></button>
+      <button class="bottom-nav-item" data-screen="screen-garage"><span class="bn-icon">✦</span><span>GARAGE</span></button>
+      <button class="bottom-nav-item" data-screen="screen-leaderboard"><span class="bn-icon">▤</span><span>RANKS</span></button>
+      <button class="bottom-nav-item" data-screen="screen-settings"><span class="bn-icon">⚙</span><span>SETUP</span></button>
+    </nav>
+
     <!-- HOME SCREEN -->
     <section id="screen-home" class="screen active">
       <div class="home-layout">
         <div class="home-hero">
-          <p class="eyebrow">VELOCITY RUSH 3.0 / NEON ARCADE RACING</p>
+          <p class="eyebrow">VELOCITY RUSH 4.0 / FUTURISTIC NEON RACING</p>
           <h1 class="hero-title">
             <span class="hero-line">OWN THE</span>
             <span class="hero-line accent">NIGHT.</span>
           </h1>
-          <p class="hero-copy">Premium neon-futuristic racing across five living environments. Four camera angles, five tunable machines, drift scoring, AI grids, and real 4-player online racing — all in your browser.</p>
+          <p class="hero-copy">Ten engineered machines across six classes, deep live customization, tuned physics, immersive audio and real 4-player online racing — built for Android and desktop.</p>
           <div class="hero-actions">
             <button class="btn-primary" id="btn-play-solo">
               <span class="btn-icon">▶</span>
-              <span class="btn-label">QUICK RACE</span>
+              <span class="btn-label">PLAY NOW</span>
             </button>
             <button class="btn-secondary" id="btn-play-multiplayer">
               <span class="btn-icon">◈</span>
-              <span class="btn-label">QUICK MATCH</span>
+              <span class="btn-label">MULTIPLAYER</span>
             </button>
           </div>
+          <div class="quick-tiles" id="quick-tiles">
+            <button class="quick-tile" data-screen="screen-collection"><span class="qt-icon">⌁</span><span>CAR COLLECTION</span></button>
+            <button class="quick-tile" data-screen="screen-garage"><span class="qt-icon">✦</span><span>GARAGE</span></button>
+            <button class="quick-tile" data-screen="screen-modes"><span class="qt-icon">◷</span><span>RACE MODES</span></button>
+            <button class="quick-tile" data-screen="screen-leaderboard"><span class="qt-icon">▤</span><span>LEADERBOARD</span></button>
+            <button class="quick-tile" data-screen="screen-graphics"><span class="qt-icon">⚙</span><span>GRAPHICS</span></button>
+            <button class="quick-tile" data-screen="screen-settings"><span class="qt-icon">☰</span><span>SETTINGS</span></button>
+          </div>
           <div class="hero-stats">
-            <div class="stat"><div class="stat-value">4</div><div class="stat-label">Camera Views</div></div>
+            <div class="stat"><div class="stat-value">10</div><div class="stat-label">Vehicles</div></div>
+            <div class="stat"><div class="stat-value">6</div><div class="stat-label">Car Classes</div></div>
             <div class="stat"><div class="stat-value">4</div><div class="stat-label">Racers / Room</div></div>
             <div class="stat"><div class="stat-value">5</div><div class="stat-label">Environments</div></div>
-            <div class="stat"><div class="stat-value">5</div><div class="stat-label">Vehicles</div></div>
           </div>
         </div>
         <div class="home-menu">
@@ -266,7 +286,7 @@
             <button class="nav-item" data-screen="screen-garage">
               <span class="nav-num">03</span>
               <span class="nav-label">GARAGE</span>
-              <span class="nav-desc">5 vehicles, paint, wheels, spoilers</span>
+              <span class="nav-desc">10 vehicles, 6 classes, tuning &amp; decals</span>
               <span class="nav-arrow">→</span>
             </button>
             <button class="nav-item" data-screen="screen-leaderboard">
@@ -302,6 +322,78 @@
         <span>+/- Zoom</span>
         <span class="dot"></span>
         <span>F Fullscreen</span>
+      </div>
+    </section>
+
+    <!-- CAR COLLECTION -->
+    <section id="screen-collection" class="screen">
+      <div class="screen-inner">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">10 MACHINES / 6 CLASSES</p>
+            <h2 class="screen-title">CAR <span class="accent">COLLECTION</span></h2>
+          </div>
+          <button class="btn-secondary btn-small screen-top-action" id="btn-collection-garage">OPEN GARAGE →</button>
+        </div>
+        <div class="category-tabs" id="collection-categories"></div>
+        <div class="collection-grid" id="collection-grid"></div>
+      </div>
+    </section>
+
+    <!-- GRAPHICS / WORLD -->
+    <section id="screen-graphics" class="screen">
+      <div class="screen-inner screen-inner-narrow">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">PERFORMANCE &amp; WORLD</p>
+            <h2 class="screen-title">GRAPH<span class="accent">ICS</span></h2>
+          </div>
+        </div>
+        <div class="graphics-card">
+          <h3 class="panel-heading">QUALITY PRESET</h3>
+          <div class="preset-row" id="graphics-presets">
+            <button class="preset-btn" data-preset="low"><strong>LOW</strong><span>Max compatibility</span></button>
+            <button class="preset-btn" data-preset="medium"><strong>MEDIUM</strong><span>Balanced</span></button>
+            <button class="preset-btn" data-preset="high"><strong>HIGH</strong><span>Full neon detail</span></button>
+            <button class="preset-btn" data-preset="ultra"><strong>ULTRA</strong><span>Max draw distance</span></button>
+          </div>
+          <h3 class="panel-heading">ENVIRONMENT</h3>
+          <div class="env-grid" id="graphics-envs"></div>
+          <div class="graphics-settings">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Weather &amp; Skies</div>
+                <div class="setting-desc">Rain and storm add wet reflections.</div>
+              </div>
+              <select id="gfx-weather" class="input setting-input">
+                <option value="auto" selected>Auto</option>
+                <option value="clear">Clear</option>
+                <option value="rain">Rain</option>
+                <option value="storm">Storm</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Time of Day</div>
+                <div class="setting-desc"><span id="gfx-tod-value">0.04</span> — midnight (0) to noon (0.5) to midnight (1).</div>
+              </div>
+              <input type="range" id="gfx-tod" class="range-input" min="0" max="1" step="0.01" value="0.04" />
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Adaptive Quality</div>
+                <div class="setting-desc">Steps down quality automatically on slow frames.</div>
+              </div>
+              <label class="toggle"><input type="checkbox" id="gfx-adaptive" checked /><span class="toggle-ui"></span></label>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="btn-primary" id="btn-save-graphics">APPLY GRAPHICS</button>
+            <span class="settings-saved" id="graphics-saved"></span>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -513,6 +605,7 @@
             </div>
             <div class="garage-car-name" id="garage-car-name">VR-01 <span class="accent">APEX</span></div>
             <p class="garage-car-desc" id="garage-car-desc">Balanced circuit precision.</p>
+            <div class="category-tabs" id="garage-categories"></div>
             <div class="vehicle-list" id="vehicle-list"></div>
             <div class="garage-stats">
               <div class="gstat"><span>TOP SPEED</span><div class="gbar"><div class="gbar-fill" id="stat-speed" style="width:78%"></div></div></div>
@@ -558,6 +651,13 @@
               <button class="opt-btn" data-spoiler="none">NONE</button>
               <button class="opt-btn" data-spoiler="lip">LIP</button>
               <button class="opt-btn" data-spoiler="wing">WING</button>
+            </div>
+            <h3 class="panel-heading">DECALS</h3>
+            <div class="option-row" id="decal-options">
+              <button class="opt-btn" data-decal="none">NONE</button>
+              <button class="opt-btn" data-decal="number">RACE NO.</button>
+              <button class="opt-btn" data-decal="chevron">CHEVRON</button>
+              <button class="opt-btn" data-decal="flame">PLASMA</button>
             </div>
             <h3 class="panel-heading">WINDOW TINT</h3>
             <div class="option-row" id="tint-options">
@@ -636,7 +736,7 @@
               </div>
             </div>
             <div class="garage-stats-text" id="garage-stats-text"></div>
-            <p class="garage-note">Vehicle, paint, finish, stripes, wheels, spoiler, tint, lights and upgrades are saved to your profile and used in every race and on the leaderboard.</p>
+            <p class="garage-note">Vehicle, paint, finish, stripes, wheels, spoiler, decals, tint, lights and all six upgrades are saved to your profile and applied in every race and multiplayer room.</p>
           </div>
         </div>
       </div>

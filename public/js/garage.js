@@ -3,7 +3,7 @@ import { getVehicle, VEHICLE_LIST } from './config.js';
 import { createCarMesh, disposeCarMesh } from './car.js';
 
 /**
- * VELOCITY RUSH 3.0 Garage 3D preview.
+ * VELOCITY RUSH 4.0 Garage 3D preview.
  *
  * A small dedicated WebGL renderer shows the selected vehicle with live paint,
  * wheel and spoiler customization. Drag to orbit. Render loop pauses while the
@@ -119,6 +119,7 @@ export class GaragePreview {
       underglowColor: opts.underglowColor || '#00e5ff',
       wheelStyle: opts.wheelStyle || 'spoke',
       spoilerStyle: opts.spoilerStyle || 'wing',
+      decal: opts.decal || 'none',
       rimColor: opts.rimColor || '#c8d8e8',
       windowTint: opts.windowTint || 'medium',
       headlightColor: opts.headlightColor || '#dafaff',
@@ -190,14 +191,30 @@ export class GaragePreview {
   }
 }
 
-export function renderVehicleList(container, selectedId, onSelect) {
+export function renderCategoryTabs(container, categories, active, onSelect) {
   if (!container) return;
-  container.innerHTML = VEHICLE_LIST.map((v) => `
-    <button class="vehicle-btn ${v.id === selectedId ? 'selected' : ''}" data-vehicle="${v.id}">
-      <span class="vehicle-dot" style="background:${v.defaultColor}"></span>
-      <span class="vehicle-btn-name">${v.name}</span>
-    </button>
+  container.innerHTML = categories.map((c) => `
+    <button class="category-tab ${c === active ? 'active' : ''}" data-category="${c}">${String(c).toUpperCase()}</button>
   `).join('');
+  container.querySelectorAll('[data-category]').forEach((btn) => {
+    btn.addEventListener('click', () => onSelect(btn.getAttribute('data-category')));
+  });
+}
+
+export function renderVehicleList(container, selectedId, onSelect, category = 'All') {
+  if (!container) return;
+  const list = (!category || category === 'All')
+    ? VEHICLE_LIST
+    : VEHICLE_LIST.filter((v) => v.category === category);
+  container.innerHTML = list.map((v) => {
+    const [code, ...rest] = v.name.split(' ');
+    return `
+    <button class="vehicle-btn ${v.id === selectedId ? 'selected' : ''}" data-vehicle="${v.id}" title="${v.name} — ${v.subtitle}">
+      <span class="vehicle-dot" style="background:${v.defaultColor};color:${v.defaultColor}"></span>
+      <span class="vehicle-btn-name">${rest.join(' ')}</span>
+      <span class="vehicle-class">${code} · ${v.category || ''}</span>
+    </button>`;
+  }).join('');
   container.querySelectorAll('[data-vehicle]').forEach((btn) => {
     btn.addEventListener('click', () => onSelect(btn.getAttribute('data-vehicle')));
   });

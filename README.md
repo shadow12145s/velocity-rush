@@ -1,6 +1,44 @@
-# VELOCITY RUSH 3.0 — Neon Multiplayer Arcade Racing
+# VELOCITY RUSH 4.0 — Ultimate Futuristic Racing
 
-A browser-based, dark-futuristic neon arcade racing game built with **Three.js/WebGL**, **Node.js/Express**, **Socket.IO** and **SQLite**. Five hand-built vehicles, five living environments, four camera modes (3D chase, FPV cockpit, hood, 2D top-down), drift scoring, AI grids, real 4-player online multiplayer, persistent XP/levels and a global leaderboard.
+A browser-based, dark-futuristic neon arcade racing game built with **Three.js/WebGL**, **Node.js/Express**, **Socket.IO** and **SQLite**. Ten hand-built vehicles across six classes, five living environments, four camera modes (3D chase, FPV cockpit, hood, 2D top-down), full garage customization and performance tuning, drift scoring, AI grids, real 4-player online multiplayer, persistent XP/levels and a global leaderboard.
+
+---
+
+## 0. VELOCITY RUSH 4.0 Upgrade (current release)
+
+The sections below document the 3.0 foundation that 4.0 extends in place; this section lists what 4.0 adds or changes.
+
+| Area | 4.0 upgrade |
+|---|---|
+| UI design | Deep-black / dark-graphite / electric-blue / bright-cyan palette with subtle neon gradients, glassmorphism (`backdrop-filter`) panels, neon borders, a fixed **7-item bottom navigation bar**, home quick tiles, and dedicated **Car Collection** and **Graphics / World** dashboards. Responsive for desktop and Android landscape; the existing 3.0 screens, HUD and controls remain. |
+| Vehicles | **10 distinct 3D cars** in 6 classes: Sports (`VR-01 APEX`), Supercar (`VR-02 PHANTOM`), Drift (`VR-03 VORTEX`), Muscle (`VR-04 TITAN`), Racing (`VR-05 PULSE`), Hypercar (`VR-06 SPECTRE`), plus `VR-07 NOMAD`, `VR-08 DRIFT-X`, `VR-09 AERO` and `VR-10 NOVA`. Each has its own stats, mass, shape details, silhouette category features and synthesized engine profile. |
+| Garage | Category tabs + full customization: 8 paint colours, 4 finishes (gloss/metallic/matte/chrome), 4 stripes, 3 wheel styles, 3 spoilers, 4 racing decals (none / race number / chevron / plasma), 8 underglow colours, 6 rim colours, 5 headlight and 4 taillight colours, 4 window tints. **6 upgrade parts (engine, acceleration, top speed, nitro, handling, braking), levels 0–5**, applied through `getUpgradedVehicle()` so they change real top speed, acceleration, grip, braking and nitro; saved in `vr_profile` and visible to other players. |
+| Physics | Nitro depletion lockout + trickle recharge (holding nitro at zero no longer flaps forever), drift-intensity signal for tire screech, mass-aware car-to-car collisions, and anti-stuck recovery when pinned nose-first against a barrier. |
+| Sound | 10 per-car `ENGINE_PROFILES`, continuous engine/sub/harmonic voice, road and tire noise, drift screech, nitro exhaust hiss, collision/pickup/gear/countdown/GO/lap/finish/UI SFX and ambient synthwave loop; independent master/SFX/music buses, gesture-gated unlock and source cap. |
+| Racing / HUD | Live **CURRENT LAP** timer beside best/last lap, current-lap start timestamp synced in multiplayer standings, checkered start/finish strip framed by neon rails and glowing pillars, finish sparkle bursts + finish sting. |
+| Controls | Keyboard, multi-touch Android landscape controls (scroll blocking, pointer cancellation), plus a standard-mapping **gamepad adapter** (`public/js/gamepad.js`: triggers/sticks/D-pad/bumpers/Start/Back) with edge-triggered pause, camera and zoom. |
+| Multiplayer | Vehicle, sanitized `appearance` (including decals) and `upgrades` sync on join/lobby/room state; remote car mesh rebuilds when appearance changes; authoritative nitro pickups with a single collector per pad, `pickup:collected` broadcast, and mass/lap timing in player state. |
+| Performance / safety | SQLite WAL + `NORMAL` sync + 2 MB cache; `/api/health` RAM/room/socket probe; 8 KB Socket.IO payload cap; 40 updates/s per-client player rate limit; 30 room events/5 s limit; canvas/resource disposal and adaptive graphics/quality presets. |
+
+### 4.0 deployment on Render (single Web Service + persistent disk)
+
+Use the included `render.yaml` (Blueprint) or create a Web Service manually:
+
+1. Runtime: **Node** (`node >= 22.5`, uses native `node:sqlite`), Region: any.
+2. Build command: `npm install`
+3. Start command: `npm start` (binds `PORT` provided by Render)
+4. Health check path: `/api/health` (returns `{ ok: true, version: "4.0.0", rssMB, heapUsedMB, rooms, connectedSockets }`)
+5. Add a **Persistent Disk** mounted at `/data` and set `VR_DB_PATH=/data/velocity-rush.db` so SQLite race results and player stats survive deploys/restarts. Without a disk, the DB lives in the ephemeral container filesystem and resets on restart.
+6. Socket.IO works over Render's HTTPS/WSS proxy automatically (WebSocket upgrade is supported); keep a single instance — rooms and countdown timers are in process memory, so horizontal scaling would require sticky sessions/shared adapter.
+7. Set `npm run dev` only locally; production uses `npm start`. No API keys or external assets are required.
+
+### 4.0 verification performed
+
+- `npm test`: **40/40 passing** (`tests/room.test.js`, `client-logic.test.js`, `integration.test.js`, `v3.test.js`, `v4.test.js`, `fullscreen-viewport.test.js`).
+- Syntax checks: `node --check` on all CommonJS server/shared/test files and ESM syntax check on all `public/js/*.js` modules.
+- Static UI audit: no duplicate HTML IDs; every element ID referenced in `main.js` exists; every `data-screen` / `data-back` target resolves to an existing screen; every button is wired (two fullscreen buttons via `data-fullscreen-toggle`).
+- HTTP smoke against the local server.
+- **Not verified in this environment:** real browser/WebGL visuals, GPU frame rates, device RAM, audio output, Android multi-touch and live Fullscreen API behavior, and live Render deployment. These require a real browser/device and Render dashboard access.
 
 ---
 
@@ -89,7 +127,7 @@ No API keys, CDN accounts or external services are required.
 
 ```
 velocity-rush/
-├── package.json                  # v3.0.0, scripts: start / dev / test
+├── package.json                  # v4.0.0, scripts: start / dev / test
 ├── README.md
 ├── shared/
 │   └── config.js                 # UMD canonical config: VEHICLES, ENVIRONMENTS, MODES, CAMERA_MODES,
@@ -341,6 +379,7 @@ Room/rules notes: max 4 players, laps 1–10 selectable (UI offers 2/3/5, defaul
 | Cycle camera | `C` | VIEW button |
 | Pause / resume | `Esc` | Pause button |
 | Restart (solo, while paused) | `R` | Restart in pause overlay |
+| Gamepad | RT/A accelerate · LT/B brake · L-stick/D-pad steer · X/RB nitro · Y drift · Start pause · Back camera | same gamepad via Bluetooth/USB |
 
 Pause freezes physics/timer/car in solo modes (race/lap clocks are compensated on resume). In multiplayer the server race keeps running while pause is open; the host can end the race and return everyone to the lobby, other drivers can leave. Touch controls appear automatically on touch devices or when *Show Touch Controls* is enabled in Settings; portrait phones see a rotate-to-landscape prompt.
 
@@ -361,14 +400,16 @@ Pause freezes physics/timer/car in solo modes (race/lap clocks are compensated o
 npm test
 ```
 
-Runs `node --test tests/*.test.js` — **31 automated tests** (≈ 65–80 s). Integration suites spawn their own server on random ports with temporary DB files under the OS temp directory, so `data/velocity-rush.db` stays clean and no server needs to be running.
+Runs `node --test tests/*.test.js` — **40 automated tests** (≈ 60–80 s). Integration suites spawn their own server on random ports with temporary DB files under the OS temp directory, so `data/velocity-rush.db` stays clean and no server needs to be running.
 
 | Suite | Tests | Coverage |
 |---|---|---|
 | `tests/room.test.js` | 9 | Grid placement behind line and inside bounds; no false checkpoint credit; 3-lap finish on 4th crossing; out-of-order checkpoint rejection; teleport/off-track rejection; `setGrid` reseating; reversing never credits; host transfer/readiness; **rematch prunes offline ghosts and host transfer skips offline racers** |
 | `tests/client-logic.test.js` | 13 | Real client modules in Node (WebGL/DOM stubs): `render()` path; lap/checkpoint logic incl. reverse/skip; multiplayer post-finish streaming; idempotent standings/finish + local stats; replay without double-count; live quality rebuild/dispose; physics (accel, nitro, steering, handbrake drift, brake→reverse, off-track drag, car push-out, barrier containment); practice best lap; 3D→2D→3D transitions; **4 camera modes (3D/FPV/hood/2D) smooth transitions with shared race state**; **garage: 5 vehicles build valid distinct meshes, paint/wheel/spoiler options, graceful no-WebGL fallback, profile/settings defaults**; **network client offline fail-fast (no buffered requests), offline leave clears room state, ack/timeout handling** |
 | `tests/integration.test.js` | 5 | Real server process: static site + multiplayer UI hooks + track + solo validation + leaderboard; lobby errors/capacity/host transfer/auto-countdown/cancel; full 2-player race with cheat rejection, live sync, finish, persistence, rematch; disconnect/rejoin/takeover/finished-room replay; **full 4-player race: join by code, fifth-player rejection, ready/unready toggles, 4-way live state sync, mid-race drop/DNF, leaderboard+stats XP accuracy, host rematch prunes ghost, freed slot rejoin** |
-| `tests/v3.test.js` | 4 | Shared config (5 distinct vehicles, 5 environments, 4 cameras, 7 modes, XP/level math); persistent XP/stats/vehicle/environment/drift totals via `/api/solo-result` + `/api/stats` + XP ranking; quick match fills public lobby up to 4 then opens new room; room metadata + `race:go.environment`; server drift-score growth rate limit |
+| `tests/v3.test.js` | 4 | Shared config (10 distinct vehicles, 5 environments, 4 cameras, 7 modes, XP/level math); persistent XP/stats/vehicle/environment/drift totals via `/api/solo-result` + `/api/stats` + XP ranking; quick match fills public lobby up to 4 then opens new room; room metadata + `race:go.environment`; server drift-score growth rate limit |
+| `tests/v4.test.js` | 6 | 4.0 shared config (10 cars / 6 classes / decals / upgrades / engine profiles), UI/bottom-nav/quick-tile wiring contract, gamepad input translation, physics (drift intensity, nitro lockout/recharge, mass-aware collision, anti-stuck), current-lap timing + forward-only checkpoints, and live server health/appearance sync/single-collector pickups/rate limits |
+| `tests/fullscreen-viewport.test.js` | 3 | Pure viewport sizing/resize-guard helpers and real Fullscreen API controller behavior |
 
 Manual smoke checks:
 
@@ -384,6 +425,7 @@ curl -s http://localhost:3000/api/leaderboard
 ## 12. Deployment Notes
 
 - **Local/LAN:** `npm install && npm start`; open port 3000.
+- **Render:** see `render.yaml` and §0 for the single-Web-Service + persistent-disk setup (`VR_DB_PATH=/data/velocity-rush.db`, health check `/api/health`).
 - **Cloud VPS/container:** `npm install --omit=dev && PORT=8080 npm start` behind Nginx/Caddy with WebSocket upgrade headers (`proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`), and a persistent volume mounted for the DB directory (`VR_DB_PATH` points inside it).
 - **HTTPS:** WebAudio/microphone-like autoplay policies and modern browser features work on `http://localhost`; for LAN/public access prefer HTTPS via reverse proxy (Socket.IO works over `wss://`).
 - **Scaling:** rooms and countdown timers live in process memory; run a single Node process (or add sticky sessions + shared room adapter/store before horizontal scaling). SQLite writes are serialized in-process; a single process comfortably handles many concurrent rooms for this game size.
@@ -420,7 +462,7 @@ curl -s http://localhost:3000/api/leaderboard
 - Mobile: landscape layout, touch controls incl. drift, compact touch-mode HUD, rotate prompt, adaptive quality.
 
 ### Tested (automated, passing in this environment)
-- `npm test`: 31/31 passing (suites listed in §11).
+- `npm test`: 40/40 passing (suites listed in §11).
 - ESM syntax check on every `public/js/*.js` module; CommonJS `node --check` on server/tests files.
 - HTML ID audit: every element id referenced by `public/js/main.js` exists in `public/index.html`.
 - REST smoke checks (`/`, `/api/config`, `/api/track`, `/api/leaderboard`, `/api/stats`) exercised by tests.

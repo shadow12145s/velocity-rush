@@ -6,7 +6,7 @@ const {
   normalizeAppearance, normalizeUpgrades,
   PICKUPS, PICKUP_RADIUS, PICKUP_RESPAWN_MS, PICKUP_NITRO_GAIN,
 } = require('../shared/config');
-const MAX_PLAYERS = 4; // VELOCITY RUSH 3.0: 4-player real-time multiplayer cap
+const MAX_PLAYERS = 4; // VELOCITY RUSH 4.0: 4-player real-time multiplayer cap
 const TOTAL_LAPS = 3;
 // Highest believable ground speed is ~96 m/s (nitro). Allow generous network slack.
 const MAX_PLAUSIBLE_SPEED = 100;
@@ -141,6 +141,8 @@ class Room {
       finishTimeMs: p.finishTimeMs,
       bestLapMs: p.bestLapMs,
       lastLapMs: p.lastLapMs,
+      lapStartMs: p.lapStartMs,
+      mass: p.mass || VEHICLES[p.carId]?.mass || 1200,
       position: p.position,
       // transform for rendering opponents
       x: p.x,
@@ -293,6 +295,9 @@ class Room {
     p.heading = heading;
     p.speed = speed;
     p.nitroActive = nitroActive;
+    if (Number.isFinite(Number(data.mass))) {
+      p.mass = Math.max(800, Math.min(2200, Number(data.mass)));
+    }
     // Validate drift score growth against elapsed time so clients cannot farm XP.
     const reportedDrift = Math.max(0, Math.min(500000, Number(data.driftScore) || 0));
     const maxGain = 1400 * dt;

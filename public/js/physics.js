@@ -2,7 +2,7 @@ import { getVehicle } from './config.js';
 import { clamp, lerp } from './state.js';
 
 /**
- * VELOCITY RUSH 3.0 arcade-sim vehicle dynamics.
+ * VELOCITY RUSH 4.0 arcade-sim vehicle dynamics.
  *
  * Preserves the tuned v1 baseline for the default "apex" vehicle while adding:
  *  - progressive throttle / brake / reverse response
@@ -44,6 +44,9 @@ export class VehiclePhysics {
       rpm: 0,
       gear: 'N',
       lastGear: 'N',
+      _nitroDepleted: false,
+      _stuckTimer: 0,
+      _stuckAnchor: null,
     };
   }
 
@@ -62,6 +65,7 @@ export class VehiclePhysics {
       carHit: false, carImpact: 0, carHitId: null, carNormal: null,
       collisionX: 0, collisionZ: 0,
       nitroStart: false, nitroEmpty: false, gearShift: false, driftScored: 0,
+      driftIntensity: 0, recovered: false,
       surface: 'road',
     };
     dt = clamp(dt, 0.0001, 0.05);
@@ -89,21 +93,29 @@ export class VehiclePhysics {
     if (ctx.carHitCooldown > 0) ctx.carHitCooldown = Math.max(0, ctx.carHitCooldown - dt);
 
     // --- Nitro ---
+    // Emptying the tank triggers a short lockout plus a recharge-to-threshold
+    // gate, so holding nitro cannot flap endlessly at zero charge.
+    const NITRO_REENABLE_MIN = 12;
     let nitroActive = false;
     const nitroCooldown = ctx.nitroCooldown || 0;
-    const canNitro = ctx.nitro > 2 && nitroCooldown <= 0 && throttle > 0 && speed > 5;
+    const canNitro = ctx.nitro > 0 && !p._nitroDepleted && nitroCooldown <= 0 && throttle > 0 && speed > 5;
     if (canNitro && (input.nitro || ctx.forceNitro)) {
       nitroActive = true;
       ctx.nitro = Math.max(0, ctx.nitro - (ctx.nitroDrainRate || v.nitroDrain) * dt);
       if (ctx.nitro <= 0) {
         ctx.nitro = 0;
         ctx.nitroCooldown = 1.2;
+        p._nitroDepleted = true;
         nitroActive = false;
+        events.nitroEmpty = true;
       }
-    } else if (!input.nitro) {
-      ctx.nitro = Math.min(ctx.nitroMax || 100, ctx.nitro + (ctx.nitroRechargeRate || v.nitroRecharge) * dt);
-    } else if (!canNitro && throttle > 0 && speed > 5 && ctx.nitroCooldown <= 0 && ctx.nitro <= 2) {
-      // Held-with-empty-tank feedback; the tank stays blocked until recharged.
+    } else if (!input.nitro || p._nitroDepleted) {
+      // Recharge when released, or trickle-recharge through the depletion
+      // lockout while held; boost unlocks again once the tank reaches threshold.
+      const rechargeMult = input.nitro ? 0.45 : 1;
+      ctx.nitro = Math.min(ctx.nitroMax || 100, ctx.nitro + (ctx.nitroRechargeRate || v.nitroRecharge) * rechargeMult * dt);
+      if (p._nitroDepleted && ctx.nitro >= NITRO_REENABLE_MIN) p._nitroDepleted = false;
+    } else if (!canNitro && throttle > 0 && speed > 5 && ctx.nitroCooldown <= 0 && ctx.nitro <= 0) {
       events.nitroEmpty = true;
     }
     if (nitroActive && !p.nitroActive) events.nitroStart = true;
@@ -225,7 +237,11 @@ export class VehiclePhysics {
         const dist = Math.sqrt(dx * dx + dz * dz);
         const minDist = 3.2;
         if (dist > 0.01 && dist < minDist) {
-          const push = (minDist - dist) / 2;
+          // Heavier cars (Titan, Nomad) hold their line better than light drift builds.
+          const ownMass = v.mass || 1200;
+          const otherMass = Number(s.mass || (rp.state && rp.state.mass)) || 1200;
+          const share = clamp((ownMass / (ownMass + otherMass)) * 2, 0.6, 1.4);
+          const push = ((minDist - dist) / 2) * share;
           const nx = dx / dist, nz = dz / dist;
           p.x += nx * push;
           p.z += nz * push;
@@ -268,6 +284,36 @@ export class VehiclePhysics {
     } else {
       p.driftCombo = Math.max(1, (p.driftCombo || 1) - dt * 0.8);
       p.driftBank = 0;
+    }
+    events.driftIntensity = p.driftActive
+      ? clamp(driftAngle * 2 + (driftInput ? 0.3 : 0), 0, 1)
+      : 0;
+
+    // --- Anti-stuck recovery (nose pinned against a barrier with throttle held) ---
+    // Track actual displacement during the window so a car scraping along a wall
+    // at moderate speed is not mistaken for one wedged nose-first.
+    const nearBarrier = trackInfo.distanceToCenter > (lateralLimit - 1.1);
+    if (throttle && nearBarrier && Math.abs(speed) < 8 && Number.isFinite(trackInfo.heading)) {
+      if (!p._stuckAnchor) p._stuckAnchor = { x: p.x, z: p.z };
+      p._stuckTimer = (p._stuckTimer || 0) + dt;
+      if (p._stuckTimer > 1.2) {
+        const moved = Math.hypot(p.x - p._stuckAnchor.x, p.z - p._stuckAnchor.z);
+        if (moved < 8) {
+          const delta = Math.atan2(
+            Math.sin(trackInfo.heading - p.heading),
+            Math.cos(trackInfo.heading - p.heading)
+          );
+          p.heading += clamp(delta, -0.45, 0.45);
+          p.latVel *= 0.4;
+          speed = Math.max(speed, 2.5);
+          events.recovered = true;
+        }
+        p._stuckTimer = 0;
+        p._stuckAnchor = null;
+      }
+    } else {
+      p._stuckTimer = 0;
+      p._stuckAnchor = null;
     }
 
     // --- Stability / NaN guard ---

@@ -11,6 +11,8 @@ const MAX_RACE_MS = 15 * 60 * 1000;       // hard safety cap for an abandoned ra
 const FINISH_GRACE_MS = 2 * 60 * 1000;    // time slow players get after the winner finishes
 const FINISHED_ROOM_CLEANUP_MS = 5 * 60 * 1000;
 const MAX_PLAUSIBLE_SPEED = 100;          // m/s, used for solo sanity checks
+const MAX_UPDATES_PER_SEC = 40;           // rate limit for high-frequency player:update
+const MAX_ROOM_EVENTS_PER_5S = 30;        // rate limit for room/lobby mutation events
 
 const app = express();
 const server = http.createServer(app);
@@ -35,9 +37,25 @@ app.get('/api/leaderboard', (req, res) => {
   }
 });
 
-// Canonical 3.0 configuration shared by browser and server.
+// Canonical 4.0 configuration shared by browser and server.
 app.get('/api/config', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=60');
   res.json(CONFIG);
+});
+
+// Lightweight health/memory probe for Render and RAM profiling.
+app.get('/api/health', (_req, res) => {
+  const m = process.memoryUsage();
+  res.json({
+    ok: true,
+    version: CONFIG.version,
+    uptimeSec: Math.round(process.uptime()),
+    rooms: rooms.size,
+    connectedSockets: io.engine.clientsCount,
+    rssMB: +(m.rss / 1048576).toFixed(1),
+    heapUsedMB: +(m.heapUsed / 1048576).toFixed(1),
+    heapTotalMB: +(m.heapTotal / 1048576).toFixed(1),
+  });
 });
 
 // Persistent player profile stats (XP, level, wins, podiums, best laps).
@@ -412,6 +430,21 @@ io.on('connection', (socket) => {
   socket.data.roomCode = null;
   socket.data.playerId = null;
   socket.data.name = 'Racer';
+  socket.data._rate = { updateWindow: 0, updateCount: 0, roomWindow: 0, roomCount: 0 };
+  // Cap incoming socket payload size to protect the ~512 MB Render budget.
+  socket.use((packet, next) => {
+    const payload = packet[1];
+    // Drop oversized packets silently (no unhandled 'error' event on socket).
+    if (typeof payload === 'string' && payload.length > 8192) return;
+    next();
+  });
+  const allowRoomEvent = () => {
+    const r = socket.data._rate;
+    const now = Date.now();
+    if (now - r.roomWindow > 5000) { r.roomWindow = now; r.roomCount = 0; }
+    r.roomCount += 1;
+    return r.roomCount <= MAX_ROOM_EVENTS_PER_5S;
+  };
 
   socket.on('lobby:join', () => {
     socket.join('lobby');
@@ -443,6 +476,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:create', (payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     try {
       ack(cb, createRoomForSocket(socket, payload || {}));
     } catch (e) {
@@ -454,6 +488,7 @@ io.on('connection', (socket) => {
   // Public matchmaking: first fill an open public lobby (up to 4 players),
   // otherwise create a new public Quick Match room.
   socket.on('room:quick-match', (payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     try {
       const p = payload || {};
       const name = cleanName(p.playerName);
@@ -485,6 +520,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:join', (payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     try {
       const p = payload || {};
       const code = String(p.code || '').toUpperCase().trim();
@@ -519,6 +555,7 @@ io.on('connection', (socket) => {
 
   // Reconnect into an in-progress or finished race with the stable player id.
   socket.on('room:rejoin', (payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     try {
       const p = payload || {};
       const code = String(p.code || '').toUpperCase().trim();
@@ -590,6 +627,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:ready', (payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     const room = rooms.get(socket.data.roomCode);
     if (!room) return ack(cb, { ok: false, error: 'Not in a room.' });
     if (room.state !== 'lobby') return ack(cb, { ok: false, error: 'Race is already starting.' });
@@ -605,6 +643,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:start', (_payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     const room = rooms.get(socket.data.roomCode);
     if (!room) return ack(cb, { ok: false, error: 'Not in a room.' });
     if (room.hostId !== socket.data.playerId) return ack(cb, { ok: false, error: 'Only host can start.' });
@@ -618,6 +657,11 @@ io.on('connection', (socket) => {
   socket.on('player:update', (data) => {
     const room = rooms.get(socket.data.roomCode);
     if (!room || room.state !== 'racing') return;
+    const r = socket.data._rate;
+    const now = Date.now();
+    if (now - r.updateWindow > 1000) { r.updateWindow = now; r.updateCount = 0; }
+    r.updateCount += 1;
+    if (r.updateCount > MAX_UPDATES_PER_SEC) return;
     const updated = room.updatePlayerState(socket.data.playerId, data || {});
     if (!updated) return;
     socket.to(room.code).volatile.emit('player:state', updated);
@@ -625,6 +669,7 @@ io.on('connection', (socket) => {
 
   // Authoritative nitro pickup claim: exactly one collector per pad until respawn.
   socket.on('pickup:collect', (payload, cb) => {
+    if (!allowRoomEvent()) return ack(cb, { ok: false, error: 'Too many requests.' });
     try {
       const room = rooms.get(socket.data.roomCode);
       if (!room) return ack(cb, { ok: false, error: 'Not in a room.' });
@@ -660,6 +705,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:request-rematch', () => {
+    if (!allowRoomEvent()) return;
     const room = rooms.get(socket.data.roomCode);
     if (!room) return;
     if (room.hostId !== socket.data.playerId) return;

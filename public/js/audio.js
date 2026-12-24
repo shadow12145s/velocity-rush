@@ -1,5 +1,5 @@
 /**
- * VELOCITY RUSH 3.0 synthesized audio engine (no external assets).
+ * VELOCITY RUSH 4.0 synthesized audio engine (no external assets).
  *
  * WebAudio requires a user gesture to start; unlockAudio() is called on the
  * first pointerdown/keydown. Master, SFX and music buses are independently
@@ -54,6 +54,11 @@ const ENGINE_PROFILES = {
   vortex: { base: 84, range: 250, filter: 2300, timbre: 'square', gain: 0.85, sub: 0.6, harm: 0.18 },
   titan: { base: 45, range: 148, filter: 1100, timbre: 'sawtooth', gain: 1.18, sub: 0.7, harm: 0.3 },
   pulse: { base: 96, range: 185, filter: 1750, timbre: 'triangle', gain: 0.95, sub: 0.45, harm: 0.35 },
+  spectre: { base: 52, range: 265, filter: 2200, timbre: 'sawtooth', gain: 1.0, sub: 0.48, harm: 0.24 },
+  nomad: { base: 42, range: 155, filter: 1050, timbre: 'sawtooth', gain: 1.22, sub: 0.78, harm: 0.32 },
+  driftx: { base: 88, range: 260, filter: 2400, timbre: 'square', gain: 0.82, sub: 0.55, harm: 0.2 },
+  aero: { base: 74, range: 225, filter: 2000, timbre: 'sawtooth', gain: 0.92, sub: 0.5, harm: 0.28 },
+  nova: { base: 60, range: 280, filter: 2500, timbre: 'triangle', gain: 1.02, sub: 0.42, harm: 0.38 },
 };
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }

@@ -44,6 +44,8 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   const stripeStyle = ['none', 'dual', 'center', 'side'].includes(options.stripeStyle) ? options.stripeStyle : 'none';
   const wheelStyle = options.wheelStyle || 'spoke';
   const spoilerStyle = options.spoilerStyle || 'wing';
+  const decal = ['none', 'number', 'chevron', 'flame'].includes(options.decal) ? options.decal : 'none';
+  const category = veh.category || 'Sports';
   const underglowColor = safeHex(options.underglowColor || options.accentColor, '#00e5ff');
   const rimColor = safeHex(options.rimColor, '#c8d8e8');
   const tintKey = TINTS[options.windowTint] ? options.windowTint : 'medium';
@@ -71,6 +73,8 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   group.userData.stripeStyle = stripeStyle;
   group.userData.underglowColor = underglowColor;
   group.userData.windowTint = tintKey;
+  group.userData.decal = decal;
+  group.userData.category = category;
   group.userData.upgradeLevels = { ...levels };
 
   const bodyMat = new THREE.MeshStandardMaterial({
@@ -199,6 +203,54 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
       const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.13, length * 0.74), stripeMat);
       sideStripe.position.set(s * (width / 2 + 0.018), ride + 0.045 - rideOffset, 0);
       group.add(sideStripe);
+    }
+  }
+
+  // --- Category silhouette details (distinct vehicle classes) ---
+  if (category === 'Muscle') {
+    const scoop = new THREE.Mesh(new THREE.BoxGeometry(width * 0.38, 0.14, length * 0.2), carbonMat);
+    scoop.position.set(0, ride + 0.32 - rideOffset, length * 0.24);
+    group.add(scoop);
+  } else if (category === 'Drift') {
+    for (const s of [-1, 1]) {
+      const flare = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, length * 0.62), carbonMat);
+      flare.position.set(s * (width / 2 + 0.07), ride - 0.02, 0);
+      group.add(flare);
+    }
+  } else if (category === 'Hypercar' || category === 'Racing') {
+    for (const s of [-1, 1]) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, length * 0.34), carbonMat);
+      blade.position.set(s * (width / 2 + 0.03), 0.48, -length * 0.12);
+      blade.rotation.z = s * 0.16;
+      group.add(blade);
+    }
+  }
+
+  // --- Racing decals ---
+  if (decal === 'number') {
+    const plateGeo = new THREE.PlaneGeometry(0.52, 0.42);
+    for (const s of [-1, 1]) {
+      const plate = new THREE.Mesh(plateGeo, stripeMat);
+      plate.position.set(s * (width / 2 + 0.032), ride + 0.16, -0.1);
+      plate.rotation.y = s * Math.PI / 2;
+      group.add(plate);
+    }
+    const hoodPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), stripeMat);
+    hoodPlate.rotation.x = -Math.PI / 2 - nose * 0.22;
+    hoodPlate.position.set(0, ride + 0.29 - rideOffset, length * 0.3);
+    group.add(hoodPlate);
+  } else if (decal === 'chevron') {
+    for (const s of [-1, 1]) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.62), neonMat);
+      c.position.set(s * 0.34, ride + 0.29 - rideOffset, length * 0.3);
+      c.rotation.y = s * 0.45;
+      group.add(c);
+    }
+  } else if (decal === 'flame') {
+    for (const s of [-1, 1]) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.14, length * 0.52), neonMat);
+      f.position.set(s * (width / 2 + 0.03), ride + 0.06, -length * 0.06);
+      group.add(f);
     }
   }
 

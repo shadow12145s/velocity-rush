@@ -1,0 +1,21 @@
+# VELOCITY RUSH 4.0 — Render Blueprint (single Web Service + persistent SQLite disk)
+# Deploy via Render Dashboard > New > Blueprint, pointing at this repository.
+# Requires Node >= 22.5.0 (native node:sqlite). Persistent disks require a paid plan.
+services:
+  - type: web
+    name: velocity-rush
+    runtime: node
+    nodeVersion: "22.5.0"
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: VR_DB_PATH
+        value: /data/velocity-rush.db
+    disk:
+      name: velocity-rush-data
+      mountPath: /data
+      sizeGB: 1

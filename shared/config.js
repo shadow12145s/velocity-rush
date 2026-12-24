@@ -1,5 +1,5 @@
 /**
- * VELOCITY RUSH 3.0 — shared client/server configuration.
+ * VELOCITY RUSH 4.0 — shared client/server configuration.
  *
  * UMD wrapper so the exact same data is available to:
  *   - Node.js server via require('../shared/config')
@@ -27,6 +27,7 @@
   const VEHICLES = {
     apex: {
       id: 'apex', name: 'VR-01 APEX', subtitle: 'Balanced circuit precision',
+      category: 'Sports', badge: 'ALL-ROUNDER', unlocked: true,
       topSpeed: 62, accel: 24, brakeDecel: 38, naturalDecel: 8, reverseMax: 14,
       turnRateBase: 1.9, turnRateMin: 0.75, nitroBoost: 1.55, nitroDrain: 34,
       nitroRecharge: 10, nitroAccelMult: 1.25, grip: 1, driftFactor: 1,
@@ -37,6 +38,7 @@
     },
     phantom: {
       id: 'phantom', name: 'VR-02 PHANTOM', subtitle: 'Straight-line velocity weapon',
+      category: 'Supercar', badge: 'TOP SPEED', unlocked: true,
       topSpeed: 68, accel: 21, brakeDecel: 35, naturalDecel: 7, reverseMax: 13,
       turnRateBase: 1.65, turnRateMin: 0.65, nitroBoost: 1.62, nitroDrain: 38,
       nitroRecharge: 8, nitroAccelMult: 1.3, grip: 0.92, driftFactor: 0.85,
@@ -47,6 +49,7 @@
     },
     vortex: {
       id: 'vortex', name: 'VR-03 VORTEX', subtitle: 'Drift-tuned apex hunter',
+      category: 'Drift', badge: 'DRIFT KING', unlocked: true,
       topSpeed: 58, accel: 26, brakeDecel: 40, naturalDecel: 9, reverseMax: 15,
       turnRateBase: 2.1, turnRateMin: 0.88, nitroBoost: 1.48, nitroDrain: 30,
       nitroRecharge: 13, nitroAccelMult: 1.22, grip: 0.84, driftFactor: 1.45,
@@ -57,6 +60,7 @@
     },
     titan: {
       id: 'titan', name: 'VR-04 TITAN', subtitle: 'Heavy armor, unshakable line',
+      category: 'Muscle', badge: 'HEAVYWEIGHT', unlocked: true,
       topSpeed: 64, accel: 22, brakeDecel: 34, naturalDecel: 6.5, reverseMax: 12,
       turnRateBase: 1.55, turnRateMin: 0.62, nitroBoost: 1.5, nitroDrain: 32,
       nitroRecharge: 11, nitroAccelMult: 1.28, grip: 1.25, driftFactor: 0.72,
@@ -67,6 +71,7 @@
     },
     pulse: {
       id: 'pulse', name: 'VR-05 PULSE', subtitle: 'Rapid-charge nitro prototype',
+      category: 'Racing', badge: 'NITRO LAB', unlocked: true,
       topSpeed: 60, accel: 27, brakeDecel: 39, naturalDecel: 8.5, reverseMax: 14,
       turnRateBase: 1.95, turnRateMin: 0.8, nitroBoost: 1.68, nitroDrain: 40,
       nitroRecharge: 15, nitroAccelMult: 1.32, grip: 1.02, driftFactor: 1.12,
@@ -75,9 +80,65 @@
       stats: { speed: 74, acceleration: 94, handling: 80, nitro: 98 },
       defaultColor: '#a86bff',
     },
+    spectre: {
+      id: 'spectre', name: 'VR-06 SPECTRE', subtitle: 'Hypercar built to erase horizons',
+      category: 'Hypercar', badge: 'HYPER', unlocked: true,
+      topSpeed: 74, accel: 28, brakeDecel: 41, naturalDecel: 7.5, reverseMax: 14,
+      turnRateBase: 1.72, turnRateMin: 0.7, nitroBoost: 1.72, nitroDrain: 42,
+      nitroRecharge: 10, nitroAccelMult: 1.36, grip: 1.08, driftFactor: 0.9,
+      mass: 1180, suspension: 0.09,
+      shape: { length: 4.9, width: 2.18, cabinHeight: 0.44, nose: 0.7, rideHeight: 0.46 },
+      stats: { speed: 100, acceleration: 96, handling: 76, nitro: 90 },
+      defaultColor: '#e8f8ff',
+    },
+    nomad: {
+      id: 'nomad', name: 'VR-07 NOMAD', subtitle: 'Torque-heavy street muscle',
+      category: 'Muscle', badge: 'TORQUE', unlocked: true,
+      topSpeed: 66, accel: 23.5, brakeDecel: 32, naturalDecel: 6, reverseMax: 12,
+      turnRateBase: 1.6, turnRateMin: 0.64, nitroBoost: 1.52, nitroDrain: 30,
+      nitroRecharge: 12, nitroAccelMult: 1.24, grip: 1.15, driftFactor: 0.78,
+      mass: 1660, suspension: 0.1,
+      shape: { length: 4.9, width: 2.3, cabinHeight: 0.72, nose: 0.36, rideHeight: 0.62 },
+      stats: { speed: 86, acceleration: 68, handling: 62, nitro: 72 },
+      defaultColor: '#ff7b2e',
+    },
+    driftx: {
+      id: 'driftx', name: 'VR-08 DRIFT-X', subtitle: 'Angle machine for neon corners',
+      category: 'Drift', badge: 'SLIDE', unlocked: true,
+      topSpeed: 57, accel: 27.5, brakeDecel: 40, naturalDecel: 9, reverseMax: 15,
+      turnRateBase: 2.25, turnRateMin: 0.92, nitroBoost: 1.46, nitroDrain: 28,
+      nitroRecharge: 14, nitroAccelMult: 1.2, grip: 0.78, driftFactor: 1.65,
+      mass: 1020, suspension: 0.18,
+      shape: { length: 4.15, width: 2.12, cabinHeight: 0.56, nose: 0.24, rideHeight: 0.54 },
+      stats: { speed: 68, acceleration: 90, handling: 100, nitro: 66 },
+      defaultColor: '#3dff8b',
+    },
+    aero: {
+      id: 'aero', name: 'VR-09 AERO', subtitle: 'Downforce-focused track weapon',
+      category: 'Racing', badge: 'GRIP', unlocked: true,
+      topSpeed: 70, accel: 25.5, brakeDecel: 44, naturalDecel: 7, reverseMax: 13,
+      turnRateBase: 2.02, turnRateMin: 0.86, nitroBoost: 1.58, nitroDrain: 34,
+      nitroRecharge: 11, nitroAccelMult: 1.28, grip: 1.32, driftFactor: 0.8,
+      mass: 1080, suspension: 0.08,
+      shape: { length: 4.6, width: 2.24, cabinHeight: 0.42, nose: 0.58, rideHeight: 0.44 },
+      stats: { speed: 90, acceleration: 82, handling: 98, nitro: 74 },
+      defaultColor: '#4d7cff',
+    },
+    nova: {
+      id: 'nova', name: 'VR-10 NOVA', subtitle: 'Experimental plasma hyperdrive',
+      category: 'Hypercar', badge: 'PLASMA', unlocked: true,
+      topSpeed: 76, accel: 29, brakeDecel: 40, naturalDecel: 7, reverseMax: 13,
+      turnRateBase: 1.78, turnRateMin: 0.72, nitroBoost: 1.76, nitroDrain: 44,
+      nitroRecharge: 16, nitroAccelMult: 1.4, grip: 0.96, driftFactor: 1.0,
+      mass: 1130, suspension: 0.1,
+      shape: { length: 4.85, width: 2.14, cabinHeight: 0.48, nose: 0.66, rideHeight: 0.48 },
+      stats: { speed: 99, acceleration: 98, handling: 78, nitro: 100 },
+      defaultColor: '#00f5d4',
+    },
   };
 
   const VEHICLE_LIST = Object.values(VEHICLES);
+  const VEHICLE_CATEGORIES = ['All', 'Sports', 'Supercar', 'Hypercar', 'Muscle', 'Drift', 'Racing'];
 
   /* ---------- Garage tuning (real physics upgrades) ---------- */
   const MAX_UPGRADE_LEVEL = 5;
@@ -120,6 +181,12 @@
       { id: 'lip', label: 'LIP' },
       { id: 'wing', label: 'WING' },
     ],
+    decals: [
+      { id: 'none', label: 'NONE' },
+      { id: 'number', label: 'RACE NO.' },
+      { id: 'chevron', label: 'CHEVRON' },
+      { id: 'flame', label: 'PLASMA' },
+    ],
     underglowColors: ['#00e5ff', '#ff2bd6', '#3dff8b', '#ffb02e', '#a86bff', '#ff3b5c', '#ffffff', '#ffd23b'],
     rimColors: ['#c8d8e8', '#ffd23b', '#00e5ff', '#ff2bd6', '#7dffb0', '#20242e'],
     headlightColors: ['#dafaff', '#ffffff', '#00e5ff', '#ffd23b', '#a86bff'],
@@ -133,6 +200,7 @@
     underglowColor: '#00e5ff',
     wheelStyle: 'spoke',
     spoilerStyle: 'wing',
+    decal: 'none',
     rimColor: '#c8d8e8',
     windowTint: 'medium',
     headlightColor: '#dafaff',
@@ -163,6 +231,7 @@
       underglowColor,
       wheelStyle: normalizeChoice(src.wheelStyle, GARAGE_OPTIONS.wheelStyles, DEFAULT_APPEARANCE.wheelStyle),
       spoilerStyle: normalizeChoice(src.spoilerStyle, GARAGE_OPTIONS.spoilerStyles, DEFAULT_APPEARANCE.spoilerStyle),
+      decal: normalizeChoice(src.decal, GARAGE_OPTIONS.decals, DEFAULT_APPEARANCE.decal),
       rimColor,
       windowTint: normalizeChoice(src.windowTint, GARAGE_OPTIONS.tints, DEFAULT_APPEARANCE.windowTint),
       headlightColor,
@@ -313,7 +382,7 @@
   }
 
   return {
-    version: '3.0.0',
+    version: '4.0.0',
     MAX_PLAYERS,
     TOTAL_LAPS,
     DRIFT_DURATION_MS,
@@ -321,6 +390,7 @@
     GRAPHICS_PRESETS,
     VEHICLES,
     VEHICLE_LIST,
+    VEHICLE_CATEGORIES,
     MAX_UPGRADE_LEVEL,
     UPGRADE_KEYS,
     UPGRADES,

@@ -8,19 +8,20 @@ import {
 } from './state.js';
 import {
   unlockAudio, startEngine, sfxUi, sfxCountdown, sfxGo,
-  applyVolumes, startMusic, stopMusic,
+  applyVolumes, startMusic, stopMusic, shutdownAudio,
 } from './audio.js';
 import {
-  VEHICLES, ENVIRONMENTS, MODES, CAMERA_MODES,
+  VEHICLES, VEHICLE_LIST, VEHICLE_CATEGORIES, ENVIRONMENTS, ENVIRONMENT_LIST, MODES, CAMERA_MODES,
   getVehicle, xpForResult, levelForXp, getUpgradedVehicle,
   getProfileAppearance, getProfileUpgrades, normalizeAppearance, normalizeUpgrades,
   MAX_UPGRADE_LEVEL, UPGRADE_KEYS,
 } from './config.js';
-import { GaragePreview, renderVehicleList } from './garage.js';
+import { GaragePreview, renderVehicleList, renderCategoryTabs } from './garage.js';
 import { createFullscreenController } from './fullscreen.js';
+import { readGamepadInput, gamepadEdgeEvents } from './gamepad.js';
 
 /**
- * VELOCITY RUSH 3.0 app entry: UI wiring, menu navigation, 4-player lobby and
+ * VELOCITY RUSH 4.0 app entry: UI wiring, menu navigation, 4-player lobby and
  * matchmaking, garage preview/customization, settings/audio, HUD, pause and
  * results handling.
  */
@@ -83,11 +84,14 @@ async function boot() {
   setupLobbyActions();
   setupSettingsActions();
   setupGarage();
+  setupCollection();
+  setupGraphics();
   setupProfileActions();
   setupResultsActions();
   setupPauseActions();
   setupTouchControls();
   setupKeyboard();
+  setupGamepad();
   setupFullscreen();
   setupNetworkHandlers();
 
@@ -149,18 +153,23 @@ function setLoading(pct, text) {
 
 /* ---------- Navigation ---------- */
 function showScreen(id) {
-  ui.screens.forEach(s => s.classList.toggle('active', s.id === id));
+  const exists = ui.screens.some(s => s.id === id);
+  const target = exists ? id : 'screen-home';
+  ui.screens.forEach(s => s.classList.toggle('active', s.id === target));
+  $$('.bottom-nav-item[data-screen]').forEach(btn => btn.classList.toggle('active', btn.dataset.screen === target));
   ui.menuLayer.scrollTop = 0;
-  if (id === 'screen-leaderboard') fetchLeaderboard();
-  if (id === 'screen-multiplayer') { net.refreshRooms(); syncMultiplayerName(); }
-  if (id === 'screen-profile') { syncProfileUI(); loadGlobalStats().catch(() => {}); }
-  if (id === 'screen-settings') syncSettingsUI();
-  if (id === 'screen-garage') { ensureGaragePreview(); syncGarageUI(); state.garage?.start(); }
+  if (target === 'screen-leaderboard') fetchLeaderboard();
+  if (target === 'screen-multiplayer') { net.refreshRooms(); syncMultiplayerName(); }
+  if (target === 'screen-profile') { syncProfileUI(); loadGlobalStats().catch(() => {}); }
+  if (target === 'screen-settings') syncSettingsUI();
+  if (target === 'screen-collection') renderCollection();
+  if (target === 'screen-graphics') syncGraphicsUI();
+  if (target === 'screen-garage') { ensureGaragePreview(); syncGarageUI(); state.garage?.start(); }
   else state.garage?.stop();
 }
 
 function setupNavigation() {
-  $$('.nav-item[data-screen]').forEach(btn => {
+  $$('.nav-item[data-screen], .bottom-nav-item[data-screen], .quick-tile[data-screen]').forEach(btn => {
     btn.addEventListener('click', () => { sfxUi(); showScreen(btn.dataset.screen); });
   });
   $$('.btn-back[data-back]').forEach(btn => {
@@ -186,6 +195,143 @@ function setupMenuActions() {
     $('mp-private').checked = true;
     $('mp-room-name').focus();
   });
+}
+
+/* ---------- Car Collection ---------- */
+function setupCollection() {
+  const garageBtn = $('btn-collection-garage');
+  if (garageBtn) garageBtn.addEventListener('click', () => { sfxUi(); showScreen('screen-garage'); });
+  if (!state.collectionCategory) state.collectionCategory = 'All';
+}
+
+function selectCollectionVehicle(id) {
+  const v = getVehicle(id);
+  if (!v) return;
+  const previous = getVehicle(profile.vehicleId);
+  if (!profile.carColor || profile.carColor === previous?.defaultColor) profile.carColor = v.defaultColor;
+  profile.vehicleId = v.id;
+  profile._lastVehicleId = v.id;
+  state.garageVehicleId = v.id;
+  saveProfile();
+  syncGarageUI();
+  refreshPlayerCarIfIdle();
+  syncProfileUI();
+  sfxUi();
+  showScreen('screen-garage');
+}
+
+function renderCollection() {
+  const category = state.collectionCategory || 'All';
+  renderCategoryTabs($('collection-categories'), VEHICLE_CATEGORIES, category, (c) => {
+    state.collectionCategory = c;
+    renderCollection();
+    sfxUi();
+  });
+  const grid = $('collection-grid');
+  if (!grid) return;
+  const list = category === 'All' ? VEHICLE_LIST : VEHICLE_LIST.filter(v => v.category === category);
+  grid.innerHTML = list.map((v) => {
+    const stat = (label, val) => `
+      <div class="collection-stat"><span>${label}</span><div class="collection-stat-bar"><i style="width:${Math.max(0, Math.min(100, val))}%"></i></div><span class="collection-stat-val">${Math.round(val)}</span></div>`;
+    return `
+      <button class="collection-card ${v.id === profile.vehicleId ? 'selected' : ''}" data-collection-car="${v.id}" style="--card-accent:${v.defaultColor}">
+        <div class="collection-card-head">
+          <span class="collection-card-name">${escapeHtml(v.name)}</span>
+          <span class="collection-card-badge">${escapeHtml(v.badge || v.category || '')}</span>
+        </div>
+        <div class="collection-card-sub">${escapeHtml(v.subtitle)}</div>
+        <div class="collection-card-stats">
+          ${stat('SPEED', v.stats.speed)}
+          ${stat('ACCEL', v.stats.acceleration)}
+          ${stat('HANDLE', v.stats.handling)}
+          ${stat('NITRO', v.stats.nitro)}
+        </div>
+        <div class="collection-card-foot"><span>${escapeHtml(v.category || 'SPORTS')}</span><span>SELECT →</span></div>
+      </button>`;
+  }).join('');
+  grid.querySelectorAll('[data-collection-car]').forEach(btn => {
+    btn.addEventListener('click', () => selectCollectionVehicle(btn.dataset.collectionCar));
+  });
+}
+
+/* ---------- Graphics / World Dashboard ---------- */
+function setupGraphics() {
+  const envs = $('graphics-envs');
+  if (envs) {
+    envs.innerHTML = ENVIRONMENT_LIST.map(env => `
+      <button class="env-btn" data-gfx-env="${env.id}">
+        <strong>${escapeHtml(env.name)}</strong>
+        <span>${escapeHtml(env.tagline || '')}</span>
+      </button>`).join('');
+    envs.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-gfx-env]');
+      if (!btn) return;
+      settings.environment = btn.dataset.gfxEnv;
+      saveSettings();
+      applySettingsToGame();
+      syncGraphicsUI();
+      syncSettingsUI();
+      sfxUi();
+    });
+  }
+  const presets = $('graphics-presets');
+  if (presets) {
+    presets.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-preset]');
+      if (!btn) return;
+      settings.quality = btn.dataset.preset;
+      saveSettings();
+      applySettingsToGame();
+      syncGraphicsUI();
+      syncSettingsUI();
+      sfxUi();
+    });
+  }
+  const tod = $('gfx-tod');
+  if (tod) {
+    tod.addEventListener('input', () => {
+      $('gfx-tod-value').textContent = Number(tod.value).toFixed(2);
+      settings.timeOfDay = parseFloat(tod.value);
+      if (state.game) state.game.setTimeOfDay(settings.timeOfDay);
+    });
+    tod.addEventListener('change', () => { saveSettings(); sfxUi(); });
+  }
+  const weather = $('gfx-weather');
+  if (weather) weather.addEventListener('change', () => {
+    settings.weather = weather.value;
+    saveSettings();
+    applySettingsToGame();
+  });
+  const adaptive = $('gfx-adaptive');
+  if (adaptive) adaptive.addEventListener('change', () => {
+    settings.adaptiveQuality = adaptive.checked;
+    saveSettings();
+  });
+  const applyBtn = $('btn-save-graphics');
+  if (applyBtn) applyBtn.addEventListener('click', () => {
+    settings.weather = $('gfx-weather').value;
+    settings.adaptiveQuality = $('gfx-adaptive').checked;
+    settings.timeOfDay = parseFloat($('gfx-tod').value);
+    saveSettings();
+    applySettingsToGame();
+    syncGraphicsUI();
+    syncSettingsUI();
+    const note = $('graphics-saved');
+    if (note) { note.textContent = 'Applied.'; setTimeout(() => { note.textContent = ''; }, 1800); }
+    sfxUi();
+  });
+}
+
+function syncGraphicsUI() {
+  $$('#graphics-presets [data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === settings.quality));
+  $$('#graphics-envs [data-gfx-env]').forEach(b => b.classList.toggle('active', b.dataset.gfxEnv === settings.environment));
+  const tod = $('gfx-tod');
+  if (tod) {
+    tod.value = settings.timeOfDay != null ? String(settings.timeOfDay) : '0.04';
+    $('gfx-tod-value').textContent = Number(tod.value).toFixed(2);
+  }
+  if ($('gfx-weather')) $('gfx-weather').value = settings.weather || 'auto';
+  if ($('gfx-adaptive')) $('gfx-adaptive').checked = settings.adaptiveQuality !== false;
 }
 
 /* ---------- Profile / Settings ---------- */
@@ -450,6 +596,7 @@ function setupGarage() {
   bindOption('stripe-options', '[data-stripe]', 'stripe', 'stripeStyle');
   bindOption('wheel-options', '[data-wheel]', 'wheel', 'wheelStyle');
   bindOption('spoiler-options', '[data-spoiler]', 'spoiler', 'spoilerStyle');
+  bindOption('decal-options', '[data-decal]', 'decal', 'decal');
   bindOption('tint-options', '[data-tint]', 'tint', 'windowTint');
   bindOption('underglow-options', '[data-underglow]', 'underglow', 'underglowColor');
   bindOption('rim-options', '[data-rim]', 'rim', 'rimColor');
@@ -489,6 +636,7 @@ function syncGarageUI() {
   $$('#stripe-options .opt-btn').forEach(b => b.classList.toggle('selected', b.dataset.stripe === appearance.stripeStyle));
   $$('#wheel-options .opt-btn').forEach(b => b.classList.toggle('selected', b.dataset.wheel === appearance.wheelStyle));
   $$('#spoiler-options .opt-btn').forEach(b => b.classList.toggle('selected', b.dataset.spoiler === appearance.spoilerStyle));
+  $$('#decal-options .opt-btn').forEach(b => b.classList.toggle('selected', b.dataset.decal === appearance.decal));
   $$('#tint-options .opt-btn').forEach(b => b.classList.toggle('selected', b.dataset.tint === appearance.windowTint));
   $$('#underglow-options .color-swatch').forEach(sw => sw.classList.toggle('selected', sw.dataset.underglow.toLowerCase() === appearance.underglowColor));
   $$('#rim-options .color-swatch').forEach(sw => sw.classList.toggle('selected', sw.dataset.rim.toLowerCase() === appearance.rimColor));
@@ -504,6 +652,12 @@ function syncGarageUI() {
     if (val) val.textContent = 'LV ' + lvl;
   });
 
+  const category = state.garageCategory || 'All';
+  renderCategoryTabs($('garage-categories'), VEHICLE_CATEGORIES, category, (c) => {
+    state.garageCategory = c;
+    syncGarageUI();
+    sfxUi();
+  });
   renderVehicleList($('vehicle-list'), baseVeh.id, (id) => {
     state.garageVehicleId = id;
     profile.vehicleId = id;
@@ -516,7 +670,7 @@ function syncGarageUI() {
     syncGarageUI();
     refreshPlayerCarIfIdle();
     sfxUi();
-  });
+  }, category);
 
   const [code, ...rest] = baseVeh.name.split(' ');
   $('garage-car-name').innerHTML = `${escapeHtml(code)} <span class="accent">${escapeHtml(rest.join(' '))}</span>`;
@@ -1199,6 +1353,8 @@ function updateHud(data) {
   $('hud-position').textContent = String(data.position);
   $('hud-position-total').textContent = '/' + String(data.totalPlayers);
   $('hud-timer').textContent = formatTime(data.timeMs || 0);
+  const curLapEl = $('hud-cur-lap');
+  if (curLapEl) curLapEl.textContent = formatTime(data.currentLapMs || 0);
   $('hud-best-lap').textContent = formatTime(data.bestLapMs);
   $('hud-last-lap').textContent = formatTime(data.lastLapMs);
 
@@ -1505,6 +1661,64 @@ function setupKeyboard() {
   }, { passive: false });
 }
 
+/* ---------- Gamepad controls (standard mapping) ---------- */
+function setupGamepad() {
+  const held = new Set();
+  let prevEdges = {};
+  let raf = 0;
+  let lastIdlePoll = 0;
+
+  const clearHeld = () => {
+    held.clear();
+    state.game?.clearInput();
+  };
+  window.addEventListener('blur', clearHeld);
+  window.addEventListener('pagehide', clearHeld);
+
+  const poll = (now) => {
+    raf = requestAnimationFrame(poll);
+    // Avoid busy polling controllers while navigating menus.
+    if (!state.inGame && now - lastIdlePoll < 250) return;
+    lastIdlePoll = now;
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads
+      ? navigator.getGamepads()
+      : null;
+    let active = null;
+    if (pads) {
+      for (const p of pads) {
+        if (p && p.connected) { active = p; break; }
+      }
+    }
+    if (!active || !state.inGame || !state.game) {
+      if (held.size) clearHeld();
+      prevEdges = {};
+      return;
+    }
+    const data = readGamepadInput(active);
+    if (!data) return;
+    for (const [key, down] of Object.entries(data.inputs)) {
+      if (down) { held.add(key); state.game.setInput(key, true); }
+      else if (held.has(key)) { held.delete(key); state.game.setInput(key, false); }
+    }
+    const edges = gamepadEdgeEvents(data.edges, prevEdges);
+    prevEdges = data.edges;
+    if (edges.pause) {
+      if (state.paused) resumeRace(); else pauseRace();
+    } else if (edges.camera && state.game) {
+      state.game.toggleCameraMode();
+      showRaceMessage((CAMERA_LABELS[state.game.cameraMode] || state.game.cameraMode) + ' VIEW', 800);
+    } else if (edges.zoomIn && state.game) {
+      const z = state.game.adjustCameraZoom(0.08);
+      showRaceMessage(`ZOOM ${z.toFixed(2)}x`, 650);
+    } else if (edges.zoomOut && state.game) {
+      const z = state.game.adjustCameraZoom(-0.08);
+      showRaceMessage(`ZOOM ${z.toFixed(2)}x`, 650);
+    }
+  };
+  raf = requestAnimationFrame(poll);
+  window.addEventListener('pagehide', () => cancelAnimationFrame(raf), { once: true });
+}
+
 /* ---------- Touch controls ---------- */
 function releaseAllTouchInputs() {
   $$('.touch-btn.active').forEach(b => b.classList.remove('active'));
@@ -1632,6 +1846,10 @@ document.addEventListener('visibilitychange', () => {
 });
 
 renderRoomList([]);
+
+// Tear down WebAudio voices on tab close / navigation away.
+window.addEventListener('pagehide', shutdownAudio);
+window.addEventListener('beforeunload', shutdownAudio);
 
 boot().catch((err) => {
   console.error('Boot failed', err);

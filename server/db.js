@@ -11,6 +11,15 @@ if (dbPath !== ':memory:') {
 
 const db = new DatabaseSync(dbPath);
 
+// Low-memory friendly SQLite settings: WAL keeps writes small and concurrent,
+// NORMAL sync avoids an fsync per race result, and a 2 MB page cache caps
+// SQLite's resident memory on ~512 MB Render instances.
+try {
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -2000; PRAGMA temp_store = MEMORY;');
+} catch (e) {
+  console.warn('[db] PRAGMA tuning skipped:', e.message);
+}
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS race_results (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -69,10 +69,10 @@ function disconnectAll() {
 
 /* ---------- 1. Shared configuration ---------- */
 
-test('config: 5 distinct vehicles, 5 environments, 4 cameras and all game modes', () => {
+test('config: 10 distinct vehicles, 5 environments, 4 cameras and all game modes', () => {
   const vehicles = Object.values(CONFIG.VEHICLES);
-  assert.equal(vehicles.length, 5);
-  assert.equal(CONFIG.VEHICLE_LIST.length, 5);
+  assert.equal(vehicles.length, 10);
+  assert.equal(CONFIG.VEHICLE_LIST.length, 10);
   // Every vehicle exposes a full stat profile and handling signature.
   const signatures = new Set();
   for (const v of vehicles) {
@@ -86,7 +86,7 @@ test('config: 5 distinct vehicles, 5 environments, 4 cameras and all game modes'
     }
     signatures.add(`${v.topSpeed}|${v.accel}|${v.grip}|${v.nitroBoost}|${v.driftFactor}`);
   }
-  assert.equal(signatures.size, 5, 'each vehicle must have distinct handling values');
+  assert.equal(signatures.size, 10, 'each vehicle must have distinct handling values');
 
   assert.equal(Object.keys(CONFIG.ENVIRONMENTS).length, 5);
   assert.equal(CONFIG.ENVIRONMENT_LIST.length, 5);
@@ -174,7 +174,7 @@ test('solo results persist XP, level, drift totals and vehicle/environment metad
   const cfg = await cfgRes.json();
   assert.equal(cfg.MAX_PLAYERS, 4);
   assert.deepEqual(cfg.CAMERA_MODES, CONFIG.CAMERA_MODES);
-  assert.equal(Object.keys(cfg.VEHICLES).length, 5);
+  assert.equal(Object.keys(cfg.VEHICLES).length, 10);
 
   const playerId = 'v3_drift_player';
   const payload = {

@@ -2,7 +2,7 @@ import * as THREE from '/vendor/three.module.js';
 import { GRAPHICS_PRESETS, getEnvironment } from './config.js';
 
 /**
- * VELOCITY RUSH 3.0 world builder.
+ * VELOCITY RUSH 4.0 world builder.
  *
  * Builds the 5 neon-futuristic environments around the one canonical track
  * geometry from /api/track. Visual density and shadow cost scale with the
@@ -230,6 +230,21 @@ export function buildWorld({ scene, quality = 'high', track, trackProgress, poin
     }
   }
   buildGate(group, start, half + 1.8, pal.neonPrimary, 9.5, 0.55);
+  // Neon finish-line rails framing the checkered strip (distinct finish marker).
+  const finishRailMat = new THREE.MeshBasicMaterial({ color: pal.neonPrimary });
+  const finishRailGeo = new THREE.BoxGeometry(roadWidth + 1.2, 0.09, 0.16);
+  for (const offset of [-1.4, 1.4]) {
+    const rail = new THREE.Mesh(finishRailGeo, finishRailMat);
+    rail.position.set(start.x + hx * offset, 0.09, start.z + hz * offset);
+    rail.rotation.y = start.heading;
+    group.add(rail);
+  }
+  const pillarGeo = new THREE.BoxGeometry(0.28, 9.2, 0.28);
+  for (const s of [-1, 1]) {
+    const pillar = new THREE.Mesh(pillarGeo, finishRailMat);
+    pillar.position.set(start.x + px * s * (half + 1.8), 4.6, start.z + pz * s * (half + 1.8));
+    group.add(pillar);
+  }
   // Start banner ribbon
   const banner = new THREE.Mesh(
     new THREE.BoxGeometry(roadWidth + 3, 1.4, 0.4),

@@ -13,6 +13,7 @@ export const DEFAULT_PROFILE = {
   vehicleId: 'apex',
   wheelStyle: 'spoke',
   spoilerStyle: 'wing',
+  decal: 'none',
   // Extended appearance (all optional so v1-v3 profiles keep working).
   finish: 'gloss',
   stripeStyle: 'none',

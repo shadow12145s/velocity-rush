@@ -21,7 +21,7 @@ import { measureViewport, getEffectivePixelRatio, shouldResize } from './viewpor
 export { CAMERA_MODES, CAMERA_LABELS };
 
 /**
- * VELOCITY RUSH 3.0 main game engine.
+ * VELOCITY RUSH 4.0 main game engine.
  *
  * Orchestrates world rendering, vehicle physics, cameras, effects, solo/mode
  * race state and multiplayer synchronization. Pure logic lives in dedicated
@@ -741,7 +741,9 @@ export class Game {
     }
     const topSpeed = Math.max(1, veh.topSpeed || 62);
     const speedRatio = clamp(Math.abs(p.speed) / topSpeed, 0, 1);
-    const driftAmount = p.driftActive ? clamp(Math.abs(p.driftAngle || 0) * 1.6, 0, 1) : 0;
+    const driftAmount = events.driftIntensity != null
+      ? events.driftIntensity
+      : (p.driftActive ? clamp(Math.abs(p.driftAngle || 0) * 1.6, 0, 1) : 0);
     updateEngine(speedRatio, !!input.up, driftAmount, !!p.nitroActive, p.carId);
     updateRoad(speedRatio, p.surface || (p.offTrack ? 'shoulder' : 'road'), !!input.up);
   }
@@ -841,6 +843,10 @@ export class Game {
     this.player.lap = Math.min(this.player.lap, this.totalLaps);
     sfxFinish();
     this.onRaceMessage && this.onRaceMessage('FINISH!', 2000);
+    if (this.effects) {
+      this.effects.emitPickup(this.player.x, 0.5, this.player.z, 0xf2fbff);
+      this.effects.emitPickup(this.player.x, 0.5, this.player.z, 0x00e5ff);
+    }
 
     // Local stats are authoritative only for solo modes; multiplayer uses server standings.
     if (this.mode !== 'multiplayer') {
@@ -1236,10 +1242,16 @@ export class Game {
             this.localFinishSent = true;
             this.onRaceMessage && this.onRaceMessage('FINISH!', 2000);
             sfxFinish();
+            if (this.effects) {
+              this.effects.emitPickup(this.player.x, 0.5, this.player.z, 0xf2fbff);
+              this.effects.emitPickup(this.player.x, 0.5, this.player.z, 0x00e5ff);
+            }
           }
         }
         if (me.lap != null) this.player.lap = Math.max(this.player.lap, me.lap);
         this.player.bestLapMs = me.bestLapMs != null ? me.bestLapMs : this.player.bestLapMs;
+        if (me.lastLapMs != null) this.player.lastLapMs = me.lastLapMs;
+        if (me.lapStartMs != null) this.player.lapStartMs = me.lapStartMs;
       }
     }
   }
@@ -1416,6 +1428,7 @@ export class Game {
       position: myPos,
       totalPlayers,
       timeMs: this.raceStarted ? (Date.now() - (this.raceStartAt || Date.now())) : 0,
+      currentLapMs: this.raceStarted ? Math.max(0, Date.now() - (p.lapStartMs || this.raceStartAt || Date.now())) : 0,
       bestLapMs: p.bestLapMs,
       lastLapMs: p.lastLapMs,
       nitro: this.nitro,
@@ -1506,6 +1519,7 @@ export class Game {
       progress: p.progress,
       driftScore: this.driftScore,
       carId: p.carId,
+      mass: this.vehicle?.mass || getVehicle(p.carId)?.mass || 1200,
     });
   }
 
