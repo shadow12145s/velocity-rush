@@ -898,10 +898,10 @@ select.input option { background: #0b1526; color: #eaf6ff; }
 .btn-secondary.btn-small { padding: 6px 14px; font-size: 11px; }
 
 /* Landscape viewport units so the HUD/canvas stay edge-to-edge on Android */
-html, body { height: 100dvh; overflow: hidden; }
+html, body { height: 100vh; height: 100dvh; overflow: hidden; }
 
 /* Fullscreen: edge-to-edge canvas, no chrome */
-.is-fullscreen #game-canvas { width: 100vw; height: 100dvh; display: block; }
+.is-fullscreen #game-canvas { width: 100vw; height: 100vh; height: 100dvh; display: block; }
 .is-fullscreen .hud { inset: 0; }
 .is-fullscreen .hud-bottom { padding-bottom: env(safe-area-inset-bottom, 0); }
 .is-fullscreen .touch-controls { padding-bottom: env(safe-area-inset-bottom, 0); }

@@ -365,6 +365,11 @@ function updateFullscreenUi(isFs) {
     state.game?.resize?.();
     try { state.garage?.resize?.(); } catch { /* garage not created yet */ }
   });
+  setTimeout(() => {
+    state.game?.resize?.();
+    state.game?.render?.();
+    try { state.garage?.resize?.(); } catch { /* garage not created yet */ }
+  }, 250);
 }
 
 function setupFullscreen() {
