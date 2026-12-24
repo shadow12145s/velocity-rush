@@ -162,6 +162,9 @@ async function boot() {
   await new Promise((r) => setTimeout(r, 300));
   ui.loading.classList.add('fade-out');
 
+  syncAudioButtons();
+  mountShowroom('screen-home');
+
   // Audio requires a user gesture to start. Unlock SFX + ambient music once.
   let audioUnlocked = false;
   const unlock = () => {
@@ -200,11 +203,41 @@ function setLoading(pct, text) {
 }
 
 /* ---------- Navigation ---------- */
+function mountShowroom(target) {
+  if (state.inGame) {
+    state.garage?.stop();
+    return;
+  }
+  ensureGaragePreview();
+  const canvas = $('garage-canvas');
+  const stage = $('showroom-stage');
+  const garageWrap = $('garage-3d-wrap');
+  if (canvas && stage && garageWrap) {
+    if (target === 'screen-garage') {
+      if (canvas.parentElement !== garageWrap) garageWrap.prepend(canvas);
+      state.garage?.setViewMode('garage');
+    } else {
+      if (canvas.parentElement !== stage) stage.appendChild(canvas);
+      state.garage?.setViewMode('hero');
+    }
+  }
+  if (state.garage) {
+    const appearance = getProfileAppearance(profile);
+    const upgrades = getProfileUpgrades(profile);
+    state.garage.setVehicle(profile.vehicleId || 'apex', { ...appearance, upgradeLevels: upgrades });
+    state.garage.resize();
+    state.garage.start();
+  }
+}
+
 function showScreen(id) {
   const exists = ui.screens.some(s => s.id === id);
   const target = exists ? id : 'screen-home';
   ui.screens.forEach(s => s.classList.toggle('active', s.id === target));
   $$('.bottom-nav-item[data-screen]').forEach(btn => btn.classList.toggle('active', btn.dataset.screen === target));
+  ui.menuLayer.classList.toggle('mode-home', target === 'screen-home');
+  ui.menuLayer.classList.toggle('mode-garage', target === 'screen-garage');
+  ui.menuLayer.classList.toggle('mode-sub', target !== 'screen-home' && target !== 'screen-garage');
   ui.menuLayer.scrollTop = 0;
   if (target === 'screen-home') syncHomeCommandDeck();
   if (target === 'screen-leaderboard') fetchLeaderboard();
@@ -213,8 +246,22 @@ function showScreen(id) {
   if (target === 'screen-settings') syncSettingsUI();
   if (target === 'screen-collection') renderCollection();
   if (target === 'screen-graphics') syncGraphicsUI();
-  if (target === 'screen-garage') { ensureGaragePreview(); syncGarageUI(); state.garage?.start(); }
-  else state.garage?.stop();
+  if (target === 'screen-garage') syncGarageUI();
+  mountShowroom(target);
+}
+
+function syncAudioButtons() {
+  const sfxBtn = $('btn-home-sfx');
+  if (sfxBtn) {
+    sfxBtn.classList.toggle('is-off', !settings.sound);
+    sfxBtn.setAttribute('aria-pressed', settings.sound ? 'true' : 'false');
+  }
+  const musBtn = $('btn-home-music');
+  const musicOn = settings.musicEnabled !== false;
+  if (musBtn) {
+    musBtn.classList.toggle('is-off', !musicOn);
+    musBtn.setAttribute('aria-pressed', musicOn ? 'true' : 'false');
+  }
 }
 
 function setupNavigation() {
@@ -240,6 +287,28 @@ function setupMenuActions() {
     });
   });
   $('btn-play-multiplayer').addEventListener('click', () => { sfxUi(); showScreen('screen-multiplayer'); });
+  $('btn-free-drive')?.addEventListener('click', () => { sfxUi(); startSolo('practice'); });
+
+  $('btn-home-sfx')?.addEventListener('click', () => {
+    settings.sound = !settings.sound;
+    saveSettings();
+    syncSettingsUI();
+    syncAudioButtons();
+    unlockAudio();
+    applyVolumes();
+    if (settings.sound) sfxUi('toggle');
+  });
+  $('btn-home-music')?.addEventListener('click', () => {
+    settings.musicEnabled = settings.musicEnabled === false;
+    saveSettings();
+    syncSettingsUI();
+    syncAudioButtons();
+    unlockAudio();
+    applyVolumes();
+    if (settings.musicEnabled === false) stopMusic();
+    else if (!state.inGame) startMusic();
+    sfxUi('toggle');
+  });
 
   const lapsSel = $('mode-laps-select');
   if (lapsSel) {
@@ -281,58 +350,22 @@ function syncHomeCommandDeck() {
   const veh = getUpgradedVehicle(baseVeh.id, profile.upgrades);
   const appearance = getProfileAppearance(profile);
   const totalLv = UPGRADE_KEYS.reduce((s, k) => s + ((veh.upgradeLevels && veh.upgradeLevels[k]) || 0), 0);
-  const [code, ...rest] = baseVeh.name.split(' ');
   const carNameEl = $('home-car-name');
-  if (carNameEl) carNameEl.innerHTML = `${escapeHtml(code)} <em>${escapeHtml(rest.join(' '))}</em>`;
-  if ($('home-car-badge')) $('home-car-badge').textContent = (baseVeh.category || 'SPORTS').toUpperCase();
-  if ($('home-car-sub')) $('home-car-sub').textContent = baseVeh.subtitle || '';
-  if ($('home-car-upgrades')) $('home-car-upgrades').textContent = totalLv > 0 ? `TUNED · LV ${totalLv}/${MAX_UPGRADE_LEVEL * UPGRADE_KEYS.length}` : 'STOCK TUNE · READY TO UPGRADE';
+  if (carNameEl) carNameEl.textContent = baseVeh.name + (totalLv > 0 ? ` · LV ${totalLv}` : '');
+  const dot = $('home-car-color-dot');
+  if (dot) dot.style.background = appearance.color;
   if ($('home-car-speed')) $('home-car-speed').textContent = String(Math.round(veh.topSpeed * 3.6));
-  if ($('home-car-accel')) $('home-car-accel').textContent = veh.accel.toFixed(1);
-  if ($('home-car-grip')) $('home-car-grip').textContent = `${Math.round(veh.grip * 100)}%`;
-  const carVis = $('home-car-visual');
-  if (carVis) carVis.style.setProperty('--home-car-color', appearance.color);
-  const carHalo = $('home-car-halo');
-  if (carHalo) carHalo.style.setProperty('--home-glow-color', appearance.underglowColor);
 
   const env = ENVIRONMENTS[settings.environment] || ENVIRONMENTS.neon_city;
   if ($('home-world-name')) $('home-world-name').textContent = env.name;
-  if ($('home-world-weather')) {
-    const wx = (settings.weather || 'auto').toUpperCase();
-    const q = (settings.quality || 'high').toUpperCase();
-    $('home-world-weather').textContent = `${wx} WEATHER · ${q} QUALITY`;
-  }
 
   const g = state.globalStats;
   const xp = g ? (g.xp || 0) : 0;
   const lv = g ? levelForXp(xp) : 1;
-  const wins = g ? (g.wins || 0) : (localStats.wins || 0);
-  const races = g ? (g.races || 0) : (localStats.races || 0);
-  const bestLap = g && g.best_lap_ms != null ? g.best_lap_ms : localStats.bestLapMs;
-  const bestDrift = localStats.bestDriftScore || 0;
-  const topSpd = localStats.topSpeedKmh || 0;
-
   if ($('home-driver-lv')) $('home-driver-lv').textContent = `LV ${lv}`;
-  if ($('home-driver-wins')) $('home-driver-wins').textContent = String(wins);
-  if ($('home-driver-best')) $('home-driver-best').textContent = bestLap ? formatTimeShort(bestLap) : '--:--';
-  if ($('home-driver-topspeed')) $('home-driver-topspeed').textContent = String(topSpd);
 
-  const chList = $('home-challenges-list');
-  if (chList) {
-    const items = [
-      { label: 'First Victory', cur: wins, target: 1, done: wins >= 1 },
-      { label: 'Velocity Club (260+ km/h)', cur: topSpd, target: 260, done: topSpd >= 260 },
-      { label: 'Drift Master (1,500 pts)', cur: bestDrift, target: 1500, done: bestDrift >= 1500 },
-      { label: 'Track Veteran (5 Races)', cur: races, target: 5, done: races >= 5 },
-    ];
-    chList.innerHTML = items.map((c) => {
-      const pct = Math.max(0, Math.min(100, Math.round((c.cur / c.target) * 100)));
-      return `
-        <div class="challenge-item ${c.done ? 'done' : ''}">
-          <div class="challenge-row"><span>${escapeHtml(c.label)}</span><b>${c.done ? 'COMPLETE' : `${Math.min(c.cur, c.target)}/${c.target}`}</b></div>
-          <div class="challenge-bar"><i style="width:${pct}%"></i></div>
-        </div>`;
-    }).join('');
+  if (state.garage && !state.inGame) {
+    state.garage.setVehicle(baseVeh.id, { ...appearance, upgradeLevels: veh.upgradeLevels || {} });
   }
 }
 
@@ -570,6 +603,7 @@ function syncSettingsUI() {
   if ($('set-music-enabled')) $('set-music-enabled').checked = settings.musicEnabled !== false;
   if ($('set-minimap')) $('set-minimap').checked = !!settings.minimap;
   if ($('set-shake')) $('set-shake').checked = !!settings.shake;
+  syncAudioButtons();
 }
 
 function setupSettingsActions() {

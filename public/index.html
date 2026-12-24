@@ -237,11 +237,16 @@
   </div>
 
   <!-- Main Menu / Screens -->
-  <div id="menu-layer" class="menu-layer">
+  <div id="menu-layer" class="menu-layer mode-home">
     <div class="menu-bg">
       <div class="menu-bg-grid"></div>
       <div class="menu-bg-glow menu-bg-glow-a"></div>
       <div class="menu-bg-glow menu-bg-glow-b"></div>
+    </div>
+
+    <!-- Live 3D WebGL Showroom Stage (full-screen on Home, docked in Garage) -->
+    <div id="showroom-stage" class="showroom-stage">
+      <canvas id="garage-canvas"></canvas>
     </div>
 
     <header class="menu-header">
@@ -250,6 +255,12 @@
         <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">6.0</span></div>
       </div>
       <div class="header-right">
+        <button class="arcade-circle-btn" id="btn-home-sfx" aria-label="Toggle Sound Effects" title="Sound Effects ON/OFF">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+        </button>
+        <button class="arcade-circle-btn" id="btn-home-music" aria-label="Toggle Music" title="Music ON/OFF">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+        </button>
         <button class="fs-btn menu-fs-btn" id="btn-fullscreen-menu" data-fullscreen-toggle aria-label="Toggle fullscreen" aria-pressed="false" title="Fullscreen (F)">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
           <span class="fs-btn-label">FULLSCREEN</span>
@@ -258,14 +269,14 @@
           <span class="conn-dot"></span>
           <span class="conn-text">OFFLINE</span>
         </div>
-        <div class="player-chip" id="player-chip">
+        <button class="player-chip" id="player-chip" data-screen="screen-profile" title="Open Driver Profile">
           <span class="player-chip-label">DRIVER</span>
           <span class="player-chip-name" id="player-chip-name">Racer</span>
-        </div>
+        </button>
       </div>
     </header>
 
-    <!-- Responsive dashboard bottom navigation (real in-app routing) -->
+    <!-- Responsive dashboard bottom navigation (shown on sub-screens) -->
     <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation">
       <button class="bottom-nav-item active" data-screen="screen-home"><span class="bn-icon">⌂</span><span>HOME</span></button>
       <button class="bottom-nav-item" data-screen="screen-modes"><span class="bn-icon">▶</span><span>RACE</span></button>
@@ -276,101 +287,55 @@
       <button class="bottom-nav-item" data-screen="screen-settings"><span class="bn-icon">⚙</span><span>SETUP</span></button>
     </nav>
 
-    <!-- HOME SCREEN -->
+    <!-- HOME SCREEN (Full-Screen 3D Arcade Showroom) -->
     <section id="screen-home" class="screen active">
-      <div class="home-layout">
-        <div class="home-hero">
-          <p class="eyebrow">VELOCITY RUSH 5.1 / NEXT-GEN STREET RACING</p>
-          <h1 class="hero-title">
-            <span class="hero-line">OWN THE</span>
-            <span class="hero-line accent">NIGHT.</span>
-          </h1>
-          <p class="hero-copy">Build your legend. Tune your machine, master the streets and chase the perfect lap across living neon worlds.</p>
-          <div class="hero-actions">
-            <button class="btn-primary" id="btn-play-solo">
-              <span class="btn-icon">▶</span>
-              <span class="btn-label">PLAY NOW</span>
-            </button>
-            <button class="btn-secondary" id="btn-play-multiplayer">
-              <span class="btn-icon">◈</span>
-              <span class="btn-label">MULTIPLAYER</span>
-            </button>
+      <div class="arcade-home-overlay">
+        <div class="arcade-top-left">
+          <div class="arcade-slash-bg" aria-hidden="true"></div>
+          <div class="arcade-logo-lockup">
+            <div class="arcade-logo-main">VELOCITY</div>
+            <div class="arcade-logo-sub">RUSH</div>
+            <div class="arcade-logo-tag">VELOCITY RUSH 5.1 · NIGHT STREET RACING</div>
           </div>
-          <div class="quick-tiles" id="quick-tiles">
-            <button class="quick-tile" data-screen="screen-modes"><span class="qt-icon">◷</span><span>RACE MODES</span></button>
-            <button class="quick-tile" data-screen="screen-collection"><span class="qt-icon">⌁</span><span>CAR SHOWROOM</span></button>
-            <button class="quick-tile" data-screen="screen-garage"><span class="qt-icon">✦</span><span>GARAGE &amp; TUNE</span></button>
-            <button class="quick-tile" data-screen="screen-graphics"><span class="qt-icon">◈</span><span>WORLD &amp; GFX</span></button>
-            <button class="quick-tile" data-screen="screen-leaderboard"><span class="qt-icon">▤</span><span>LEADERBOARD</span></button>
-            <button class="quick-tile" data-screen="screen-profile"><span class="qt-icon">★</span><span>DRIVER PROFILE</span></button>
+          <div class="arcade-ride-pill">
+            <span class="arp-dot" id="home-car-color-dot"></span>
+            <span class="arp-name" id="home-car-name">VR-01 APEX</span>
+            <span class="arp-sep">·</span>
+            <span id="home-car-speed">223</span> KM/H
+            <span class="arp-sep">·</span>
+            <span id="home-driver-lv">LV 1</span>
+            <span class="arp-sep">·</span>
+            <span id="home-world-name">NEON CYBER CITY</span>
           </div>
-          <div class="hero-stats">
-            <div class="stat"><div class="stat-value">10</div><div class="stat-label">Vehicles</div></div>
-            <div class="stat"><div class="stat-value">6</div><div class="stat-label">Car Classes</div></div>
-            <div class="stat"><div class="stat-value">4</div><div class="stat-label">Racers / Room</div></div>
-            <div class="stat"><div class="stat-value">5</div><div class="stat-label">Environments</div></div>
+          <div class="quick-tiles arcade-quick-strip" id="quick-tiles">
+            <button class="quick-tile" data-screen="screen-collection"><span class="qt-icon">⌁</span><span>CARS</span></button>
+            <button class="quick-tile" data-screen="screen-graphics"><span class="qt-icon">◈</span><span>WORLD</span></button>
+            <button class="quick-tile" data-screen="screen-leaderboard"><span class="qt-icon">▤</span><span>RANKS</span></button>
+            <button class="quick-tile" data-screen="screen-profile"><span class="qt-icon">★</span><span>PROFILE</span></button>
+            <button class="quick-tile" data-screen="screen-settings"><span class="qt-icon">⚙</span><span>SETTINGS</span></button>
+            <button class="quick-tile" data-screen="screen-modes"><span class="qt-icon">◷</span><span>MODES</span></button>
           </div>
         </div>
-        <div class="home-menu">
-          <div class="featured-ride" aria-label="Equipped vehicle telemetry">
-            <div class="featured-topline">
-              <span class="featured-live"><i></i> EQUIPPED MACHINE</span>
-              <span class="featured-class" id="home-car-badge">SPORTS</span>
-            </div>
-            <div class="featured-art" aria-hidden="true">
-              <div class="featured-halo" id="home-car-halo"></div>
-              <div class="featured-car" id="home-car-visual"><span class="car-glass"></span><span class="car-hood"></span><span class="car-wheel wheel-a"></span><span class="car-wheel wheel-b"></span><span class="car-light"></span></div>
-              <div class="featured-floor"></div>
-            </div>
-            <div class="featured-meta">
-              <div>
-                <span class="featured-kicker" id="home-car-upgrades">STOCK TUNE · LV 0/30</span>
-                <strong id="home-car-name">VR-01 <em>APEX</em></strong>
-                <small id="home-car-sub">Balanced circuit precision</small>
-              </div>
-              <button class="featured-open" data-screen="screen-garage" aria-label="Customize in garage">↗</button>
-            </div>
-            <div class="featured-specs">
-              <span><b id="home-car-speed">223</b><small>KM/H TOP</small></span>
-              <span><b id="home-car-accel">24.0</b><small>M/S² ACCEL</small></span>
-              <span><b id="home-car-grip">100%</b><small>GRIP</small></span>
-            </div>
-          </div>
 
-          <div class="command-deck">
-            <div class="deck-world-row">
-              <div>
-                <span class="deck-kicker">ACTIVE TRACK WORLD</span>
-                <strong id="home-world-name">NEON CYBER CITY</strong>
-                <small id="home-world-weather">AUTO WEATHER · HIGH QUALITY</small>
-              </div>
-              <button class="btn-secondary btn-small" data-screen="screen-graphics">WORLD →</button>
-            </div>
-            <div class="deck-telemetry-row">
-              <div class="deck-stat"><span id="home-driver-lv">LV 1</span><small>LEVEL</small></div>
-              <div class="deck-stat"><span id="home-driver-wins">0</span><small>WINS</small></div>
-              <div class="deck-stat"><span id="home-driver-best">--:--</span><small>BEST LAP</small></div>
-              <div class="deck-stat"><span id="home-driver-topspeed">0</span><small>PEAK KM/H</small></div>
-            </div>
-            <div class="deck-challenges">
-              <div class="deck-kicker">DRIVER MILESTONES</div>
-              <div class="challenge-list" id="home-challenges-list"></div>
-            </div>
+        <div class="arcade-drag-hint">DRAG CAR TO ORBIT 3D SHOWROOM</div>
+
+        <div class="arcade-bottom-bar">
+          <span class="arcade-ver">v6.0</span>
+          <div class="arcade-dock">
+            <button class="arcade-btn arcade-btn-primary" id="btn-play-solo">
+              <span>▶ RACING</span>
+            </button>
+            <button class="arcade-btn" id="btn-play-multiplayer">
+              <span>MULTIPLAYER</span>
+            </button>
+            <button class="arcade-btn" id="btn-free-drive">
+              <span>FREE DRIVE</span>
+            </button>
+            <button class="arcade-btn" data-screen="screen-garage">
+              <span>GARAGE</span>
+            </button>
           </div>
         </div>
-      </div>
-      <div class="home-footer">
-        <span>WASD / Arrows to drive</span>
-        <span class="dot"></span>
-        <span>SHIFT Nitro</span>
-        <span class="dot"></span>
-        <span>C Camera</span>
-        <span class="dot"></span>
-        <span>SPACE Handbrake</span>
-        <span class="dot"></span>
-        <span>+/- Zoom</span>
-        <span class="dot"></span>
-        <span>F Fullscreen</span>
       </div>
     </section>
 
@@ -670,8 +635,7 @@
         </div>
         <div class="garage-card">
           <div class="garage-preview">
-            <div class="garage-3d-wrap">
-              <canvas id="garage-canvas"></canvas>
+            <div class="garage-3d-wrap" id="garage-3d-wrap">
               <div class="garage-3d-hint">DRAG TO ROTATE</div>
             </div>
             <div class="garage-car-name" id="garage-car-name">VR-01 <span class="accent">APEX</span></div>

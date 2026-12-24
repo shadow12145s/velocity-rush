@@ -1524,46 +1524,180 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 @media (max-width:900px) { .featured-ride { margin-bottom:12px; }.featured-art { height:105px; } }
 @media (max-width:560px) { .featured-ride { padding:11px 13px 10px; }.featured-art { height:91px; }.featured-car { width:73%; transform:scale(.82) skewX(-13deg) rotate(-4deg); }.featured-meta strong { font-size:20px; }.featured-specs { margin-top:8px; padding-top:7px; }.featured-specs b { font-size:12px; } }
 
-/* ================= VELOCITY RUSH 6.0 — COMMAND DECK & CLEANUP ================= */
-.featured-halo { background: radial-gradient(ellipse, var(--home-glow-color, rgba(0,205,255,.24)), transparent 68%); }
-.featured-car {
-  background: linear-gradient(165deg, #f4fcff 0%, var(--home-car-color, #27b9e9) 34%, #0d2238 100%);
-  box-shadow: 0 12px 25px rgba(0,0,0,.55), 0 0 24px var(--home-glow-color, rgba(0,220,255,.28)), inset 0 4px 7px rgba(255,255,255,.55);
+/* ================= NIGHT CITY 3D SHOWROOM HOME ================= */
+.showroom-stage {
+  position: fixed; inset: 0; z-index: 1;
+  pointer-events: auto;
+  transition: filter 0.35s ease, opacity 0.35s ease;
 }
-.featured-open { cursor: pointer; transition: transform 0.18s ease, background 0.18s ease; }
-.featured-open:hover { transform: scale(1.08); background: rgba(72,242,255,0.2); }
+.showroom-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.showroom-stage canvas:active { cursor: grabbing; }
+.menu-layer.mode-sub .showroom-stage { filter: blur(8px) brightness(0.42); pointer-events: none; }
+.menu-layer.mode-garage .showroom-stage { opacity: 0; pointer-events: none; }
+.menu-layer.mode-home { overflow: hidden; padding-bottom: 0; background: transparent; }
+.menu-layer.mode-home .menu-bg { display: none; }
+.menu-layer.mode-home .bottom-nav { display: none; }
+.menu-layer.mode-home .menu-header {
+  background: transparent; border-bottom: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  padding: 16px 26px; pointer-events: none;
+}
+.menu-layer.mode-home .menu-header .brand { visibility: hidden; pointer-events: none; }
+.menu-layer.mode-home .header-right { pointer-events: auto; gap: 10px; }
+.menu-layer.mode-home #screen-home {
+  position: fixed; inset: 0; z-index: 10; padding: 0; pointer-events: none;
+}
 
-.command-deck { display: flex; flex-direction: column; gap: 14px; }
-.deck-world-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding: 12px 14px; border-radius: 10px;
-  background: rgba(6, 14, 26, 0.72); border: 1px solid rgba(110,195,255,.16);
+/* Circular magenta/cyan audio buttons (top-right) */
+.arcade-circle-btn {
+  width: 42px; height: 42px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 43, 214, 0.42), rgba(75, 10, 95, 0.85));
+  border: 2px solid #ff2bd6;
+  box-shadow: 0 0 18px rgba(255, 43, 214, 0.5), inset 0 0 10px rgba(255, 255, 255, 0.16);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
 }
-.deck-world-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.deck-kicker { font-size: 9px; font-weight: 800; letter-spacing: 1.8px; color: #7fa2c4; text-transform: uppercase; }
-.deck-world-row strong { font-family: var(--font-display); font-size: 13px; letter-spacing: 1px; color: #f2f9ff; }
-.deck-world-row small { font-size: 11px; color: var(--accent); letter-spacing: 0.8px; }
+.arcade-circle-btn:hover { transform: scale(1.08); box-shadow: 0 0 24px rgba(255, 43, 214, 0.78); }
+.arcade-circle-btn.is-off {
+  opacity: 0.55; border-color: rgba(255, 91, 122, 0.65);
+  background: rgba(24, 12, 28, 0.82); box-shadow: none; position: relative;
+}
+.arcade-circle-btn.is-off::after {
+  content: ''; position: absolute; width: 24px; height: 2.5px; background: #ff5b7a;
+  transform: rotate(-45deg); border-radius: 2px;
+}
 
-.deck-telemetry-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.deck-stat {
-  padding: 10px 8px; text-align: center; border-radius: 9px;
-  background: rgba(7, 15, 28, 0.72); border: 1px solid rgba(110,195,255,.14);
+.arcade-home-overlay {
+  position: relative; width: 100%; height: 100%;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 18px 28px 22px; pointer-events: none;
 }
-.deck-stat span { display: block; font-family: var(--font-display); font-size: 15px; font-weight: 800; color: #fff; }
-.deck-stat small { display: block; margin-top: 3px; font-size: 8px; font-weight: 700; letter-spacing: 1.2px; color: #7f9dbb; }
 
-.deck-challenges {
-  padding: 12px 14px; border-radius: 10px;
-  background: rgba(6, 14, 26, 0.72); border: 1px solid rgba(110,195,255,.16);
+/* Top-left neon racing logo & quick strip */
+.arcade-top-left { position: relative; max-width: 440px; pointer-events: auto; }
+.arcade-slash-bg {
+  position: absolute; left: -40px; top: -26px; width: 420px; height: 118px; z-index: -1;
+  background: linear-gradient(115deg, rgba(190, 0, 175, 0.62) 0%, rgba(120, 0, 155, 0.32) 55%, transparent 90%);
+  border-bottom: 2.5px solid #ff2bd6;
+  box-shadow: 0 6px 26px rgba(255, 43, 214, 0.42);
+  transform: skewX(-24deg);
+  pointer-events: none;
 }
-.challenge-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.challenge-item { display: flex; flex-direction: column; gap: 4px; }
-.challenge-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #c7d9ec; }
-.challenge-row b { font-family: var(--font-display); font-size: 10px; color: var(--accent); letter-spacing: 0.8px; }
-.challenge-item.done .challenge-row b { color: var(--good); }
-.challenge-bar { height: 4px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
-.challenge-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--electric), var(--accent)); border-radius: 3px; }
-.challenge-item.done .challenge-bar i { background: var(--good); }
+.arcade-logo-lockup { padding: 4px 0 10px; }
+.arcade-logo-main, .arcade-logo-sub {
+  font-family: var(--font-display); font-weight: 900; font-style: italic;
+  line-height: 0.92; letter-spacing: 3px; color: #ffffff;
+  text-shadow:
+    -3px 0 0 rgba(0, 229, 255, 0.78),
+    3px 0 0 rgba(255, 43, 214, 0.78),
+    0 6px 24px rgba(0, 0, 0, 0.85);
+}
+.arcade-logo-main { font-size: clamp(30px, 4.2vw, 52px); }
+.arcade-logo-sub { font-size: clamp(24px, 3.4vw, 42px); padding-left: 28px; color: #e8fcff; }
+.arcade-logo-tag {
+  margin-top: 6px; padding-left: 4px;
+  font-family: var(--font-display); font-size: 9px; font-weight: 800;
+  letter-spacing: 3.5px; color: #ffd772;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+
+.arcade-ride-pill {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; padding: 6px 12px; border-radius: 6px;
+  background: rgba(5, 13, 24, 0.76); border: 1px solid rgba(0, 229, 255, 0.32);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-display); font-size: 10px; font-weight: 700; letter-spacing: 1px; color: #d8f4ff;
+}
+.arp-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.6); flex-shrink: 0; }
+.arp-name { color: #fff; font-weight: 800; }
+.arp-sep { color: var(--accent); opacity: 0.6; }
+
+.arcade-quick-strip {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; max-width: 420px;
+}
+.arcade-quick-strip .quick-tile {
+  min-height: 32px; padding: 5px 10px; border-radius: 6px;
+  background: rgba(6, 16, 30, 0.72); border: 1px solid rgba(0, 229, 255, 0.24);
+  font-size: 9px; letter-spacing: 1px; gap: 5px;
+}
+.arcade-quick-strip .quick-tile .qt-icon { font-size: 12px; width: auto; }
+.arcade-quick-strip .quick-tile:hover { border-color: #ff2bd6; background: rgba(255, 43, 214, 0.16); transform: translateY(-1px); }
+
+.arcade-drag-hint {
+  position: absolute; right: 28px; bottom: 92px;
+  font-family: var(--font-display); font-size: 9px; font-weight: 700; letter-spacing: 2px;
+  color: rgba(180, 236, 255, 0.55); pointer-events: none;
+}
+
+/* Bottom horizontal neon-magenta arcade buttons (matching Night City Racing) */
+.arcade-bottom-bar {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 18px;
+  width: 100%; pointer-events: none;
+}
+.arcade-ver {
+  font-family: var(--font-display); font-size: 10px; font-weight: 700; letter-spacing: 1.5px;
+  color: rgba(200, 228, 250, 0.6); pointer-events: none;
+}
+.arcade-dock {
+  display: grid; grid-template-columns: repeat(4, minmax(135px, 210px)); gap: 14px;
+  margin-left: auto; pointer-events: auto;
+}
+.arcade-btn {
+  position: relative; height: 54px; padding: 0 20px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, rgba(40, 10, 52, 0.86), rgba(14, 6, 28, 0.94));
+  border: 2px solid #e02bff; border-radius: 6px;
+  transform: skewX(-12deg);
+  color: #ffffff; font-family: var(--font-display); font-size: 14px; font-weight: 800; font-style: italic;
+  letter-spacing: 2px; text-shadow: 0 0 12px rgba(255, 43, 214, 0.65);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 18px rgba(224, 43, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.arcade-btn > span { transform: skewX(12deg); }
+.arcade-btn:hover {
+  transform: skewX(-12deg) translateY(-3px);
+  border-color: #00f0ff;
+  background: linear-gradient(180deg, rgba(16, 48, 76, 0.92), rgba(10, 18, 42, 0.96));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 26px rgba(0, 240, 255, 0.5);
+}
+.arcade-btn:active { transform: skewX(-12deg) scale(0.97); }
+.arcade-btn-primary {
+  border-color: #00f0ff;
+  background: linear-gradient(180deg, rgba(0, 130, 175, 0.88), rgba(14, 24, 58, 0.95));
+  box-shadow: 0 8px 28px rgba(0, 229, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.arcade-btn-primary:hover {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, rgba(0, 175, 220, 0.95), rgba(24, 45, 92, 0.98));
+}
+
+@media (max-width: 900px) {
+  .arcade-dock { grid-template-columns: repeat(4, minmax(100px, 1fr)); gap: 10px; width: 100%; }
+  .arcade-btn { height: 46px; font-size: 11px; padding: 0 10px; letter-spacing: 1px; }
+  .arcade-ver, .arcade-drag-hint { display: none; }
+}
+@media (max-width: 560px) {
+  .menu-layer.mode-home .menu-header { padding: 10px 12px; }
+  .arcade-circle-btn { width: 34px; height: 34px; }
+  .arcade-home-overlay { padding: 10px 12px 14px; }
+  .arcade-logo-main { font-size: 26px; }
+  .arcade-logo-sub { font-size: 22px; padding-left: 16px; }
+  .arcade-quick-strip { gap: 4px; margin-top: 6px; }
+  .arcade-quick-strip .quick-tile { padding: 4px 7px; font-size: 8px; }
+  .arcade-dock { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .arcade-btn { height: 42px; font-size: 11px; }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .menu-layer.mode-home .menu-header { padding: 8px 14px; min-height: 48px; }
+  .arcade-circle-btn { width: 34px; height: 34px; }
+  .arcade-home-overlay { padding: 6px 16px 12px; }
+  .arcade-logo-main { font-size: 24px; }
+  .arcade-logo-sub { font-size: 20px; padding-left: 14px; }
+  .arcade-ride-pill { margin-top: 4px; padding: 4px 8px; font-size: 9px; }
+  .arcade-quick-strip { margin-top: 5px; gap: 4px; }
+  .arcade-quick-strip .quick-tile { min-height: 26px; padding: 3px 7px; font-size: 8px; }
+  .arcade-btn { height: 40px; font-size: 11px; }
+}
 
 /* Showroom compare & actions */
 .collection-card-meta { font-size: 11px; color: #9fc4e2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-weight: 600; }

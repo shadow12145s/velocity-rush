@@ -22,8 +22,9 @@ export class GaragePreview {
     this.dragging = false;
     this._dragPointer = null;
     this.lastX = 0;
-    this.rotY = 0.55;
+    this.rotY = 0.52;
     this.rotX = 0.18;
+    this.viewMode = 'hero'; // 'hero' (full-screen home) | 'garage' (customize)
     this._raf = null;
     this._running = false;
     this._onResize = () => this.resize();
@@ -33,48 +34,142 @@ export class GaragePreview {
   _init() {
     if (!this.canvas) return;
     try {
-      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.18;
     } catch (e) {
       console.warn('Garage WebGL unavailable', e);
       this.renderer = null;
       return;
     }
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x04121b);
+    this.scene.fog = new THREE.FogExp2(0x04131c, 0.032);
     this.camera = new THREE.PerspectiveCamera(42, 16 / 10, 0.1, 200);
-    this.camera.position.set(0, 2.6, 8.6);
-    this.camera.lookAt(0, 0.9, 0);
+    this.camera.position.set(1.8, 1.55, 6.4);
+    this.camera.lookAt(-0.35, 0.72, 0);
 
-    this.scene.add(new THREE.HemisphereLight(0x8fe8ff, 0x0a1024, 1.25));
-    const key = new THREE.DirectionalLight(0x9fe4ff, 2.2);
-    key.position.set(5, 9, 6);
+    // Cyberpunk showroom lighting (cyan key + magenta bounce + warm back accent)
+    this.scene.add(new THREE.HemisphereLight(0x88f0ff, 0x06101b, 1.35));
+    const key = new THREE.DirectionalLight(0xc2f6ff, 2.35);
+    key.position.set(4.5, 8.5, 6.5);
     this.scene.add(key);
-    const rimA = new THREE.PointLight(0x00e5ff, 18, 24, 2);
-    rimA.position.set(-5, 2.4, -4);
-    this.scene.add(rimA);
-    const rimB = new THREE.PointLight(0xff2bd6, 14, 24, 2);
-    rimB.position.set(5, 1.8, -5);
-    this.scene.add(rimB);
+    const rimCyan = new THREE.PointLight(0x00f0ff, 28, 28, 1.8);
+    rimCyan.position.set(-5.5, 2.6, 3.2);
+    this.scene.add(rimCyan);
+    const rimMag = new THREE.PointLight(0xff2bd6, 22, 26, 1.8);
+    rimMag.position.set(5.5, 2.0, -4.5);
+    this.scene.add(rimMag);
+    const warmBack = new THREE.PointLight(0xffa43b, 14, 20, 2);
+    warmBack.position.set(-2.5, 2.8, -6.5);
+    this.scene.add(warmBack);
 
-    // Neon showroom floor
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(7.5, 48), new THREE.MeshStandardMaterial({
-      color: 0x0a1226, roughness: 0.35, metalness: 0.7,
-    }));
+    // Reflective showroom floor + cyan/magenta radial light pools
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(42, 42),
+      new THREE.MeshStandardMaterial({ color: 0x071822, roughness: 0.24, metalness: 0.78 })
+    );
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.02;
+    floor.position.y = -0.14;
     this.scene.add(floor);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.045, 8, 80), new THREE.MeshBasicMaterial({ color: 0x00e5ff }));
+
+    const poolMatCyan = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const poolCyan = new THREE.Mesh(new THREE.CircleGeometry(6.2, 40), poolMatCyan);
+    poolCyan.rotation.x = -Math.PI / 2;
+    poolCyan.position.set(-3.4, -0.125, 1.5);
+    this.scene.add(poolCyan);
+
+    const poolMatMag = new THREE.MeshBasicMaterial({
+      color: 0xff2bd6, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const poolMag = new THREE.Mesh(new THREE.CircleGeometry(5.5, 40), poolMatMag);
+    poolMag.rotation.x = -Math.PI / 2;
+    poolMag.position.set(3.2, -0.124, -1.6);
+    this.scene.add(poolMag);
+
+    // Angled display deck under the car (inspired by Night City garage platform)
+    const deckGroup = new THREE.Group();
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x0a212c, roughness: 0.38, metalness: 0.65 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.14, 7.6), deckMat);
+    deck.position.y = -0.07;
+    deckGroup.add(deck);
+    const edgeCyan = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    const edgeMag = new THREE.MeshBasicMaterial({ color: 0xff2bd6 });
+    const trimF = new THREE.Mesh(new THREE.BoxGeometry(4.84, 0.04, 0.05), edgeCyan);
+    trimF.position.set(0, -0.01, 3.8);
+    const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 7.64), edgeCyan);
+    trimL.position.set(-2.4, -0.01, 0);
+    const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 7.64), edgeMag);
+    trimR.position.set(2.4, -0.01, 0);
+    deckGroup.add(trimF, trimL, trimR);
+    this.scene.add(deckGroup);
+    this.deckGroup = deckGroup;
+
+    // Subtle spinning neon ring under the deck
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(4.9, 0.045, 8, 80),
+      new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.72 })
+    );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.02;
+    ring.position.y = -0.11;
     this.scene.add(ring);
     this.ring = ring;
 
-    const grid = new THREE.GridHelper(16, 24, 0x154e78, 0x0b2238);
-    grid.position.y = -0.01;
-    this.scene.add(grid);
+    // Architectural back wall + geometric neon triangle lattice
+    const backWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 14),
+      new THREE.MeshStandardMaterial({ color: 0x061620, roughness: 0.65, metalness: 0.35 })
+    );
+    backWall.position.set(0, 6.2, -9.5);
+    this.scene.add(backWall);
+
+    const trussMat = new THREE.MeshBasicMaterial({ color: 0x3bf0ff });
+    const panelBack = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 3.6),
+      new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.18 })
+    );
+    panelBack.position.set(-2.8, 2.2, -9.2);
+    this.scene.add(panelBack);
+
+    // Geometric wireframe triangles on back wall & ceiling
+    const triGeo = new THREE.RingGeometry(1.15, 1.24, 3);
+    for (let i = 0; i < 6; i++) {
+      const tri = new THREE.Mesh(triGeo, trussMat);
+      tri.position.set(-5.2 + i * 1.15, 2.2 + (i % 2 === 0 ? 0.35 : -0.35), -9.05);
+      tri.rotation.z = i % 2 === 0 ? 0 : Math.PI;
+      this.scene.add(tri);
+    }
+    // Neon ceiling beams
+    for (let i = 0; i < 4; i++) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 9.5), trussMat);
+      beam.position.set(-4.2 + i * 2.8, 6.2, -3.5);
+      beam.rotation.y = (i % 2 === 0 ? 0.38 : -0.38);
+      this.scene.add(beam);
+    }
+    // Side showroom pillars
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x091d28, roughness: 0.35, metalness: 0.7 });
+    for (const px of [-6.8, 6.8]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 10, 0.9), pillarMat);
+      pillar.position.set(px, 4.8, -4.5);
+      this.scene.add(pillar);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 9.6, 0.08), edgeCyan);
+      strip.position.set(px + (px < 0 ? 0.46 : -0.46), 4.8, -4.04);
+      this.scene.add(strip);
+    }
 
     this._bindDrag();
+    this.resize();
+  }
+
+  setViewMode(mode) {
+    this.viewMode = mode === 'garage' ? 'garage' : 'hero';
+    if (this.viewMode === 'hero' && !this.dragging) {
+      this.rotY = 0.52;
+    }
     this.resize();
   }
 
@@ -163,15 +258,28 @@ export class GaragePreview {
     this.resize();
     const loop = () => {
       if (!this._running) return;
-      if (!this.dragging) this.rotY += 0.0045;
+      const isHero = this.viewMode === 'hero';
+      if (!this.dragging) this.rotY += isHero ? 0.0022 : 0.0045;
       if (this.car) {
-        this.car.rotation.y = Math.sin(this.rotY) * 0.6 + this.rotY * 0.15;
-        this.car.position.y = Math.sin(performance.now() * 0.0014) * 0.02;
+        if (isHero) {
+          this.car.rotation.y = 0.56 + Math.sin(this.rotY * 0.65) * 0.32 + (this.dragging ? (this.rotY - 0.52) : 0);
+        } else {
+          this.car.rotation.y = Math.sin(this.rotY) * 0.6 + this.rotY * 0.15;
+        }
+        this.car.position.y = Math.sin(performance.now() * 0.0014) * 0.015;
       }
       if (this.ring) this.ring.rotation.z += 0.004;
-      this.camera.position.x = Math.sin(this.rotY * 0.35) * 1.2;
-      this.camera.position.z = 8.6;
-      this.camera.lookAt(0, 0.85, 0);
+      if (isHero) {
+        this.camera.position.x = 1.6 + Math.sin(this.rotY * 0.3) * 0.65;
+        this.camera.position.y = 1.52;
+        this.camera.position.z = 6.35;
+        this.camera.lookAt(-0.35, 0.72, 0);
+      } else {
+        this.camera.position.x = Math.sin(this.rotY * 0.35) * 1.2;
+        this.camera.position.y = 2.6;
+        this.camera.position.z = 8.6;
+        this.camera.lookAt(0, 0.85, 0);
+      }
       this.renderer.render(this.scene, this.camera);
       this._raf = requestAnimationFrame(loop);
     };
