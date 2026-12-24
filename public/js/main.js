@@ -48,6 +48,10 @@ const ui = {
   pauseOverlay: $('pause-overlay'),
   speedFx: $('speed-fx'),
   fsToast: $('fs-toast'),
+  startupError: $('startup-error'),
+  startupErrorMessage: $('startup-error-message'),
+  btnStartupRetry: $('btn-startup-retry'),
+  btnStartupDismiss: $('btn-startup-dismiss'),
 };
 
 const state = {
@@ -61,6 +65,8 @@ const state = {
   garage: null,
   garageVehicleId: profile.vehicleId || 'apex',
   fullscreen: null,
+  startupError: null,
+  _firstFrameRendered: false,
 };
 
 const MODE_LABELS = {
@@ -94,6 +100,7 @@ async function boot() {
   setupGamepad();
   setupFullscreen();
   setupNetworkHandlers();
+  setupStartupErrorHandlers();
 
   setLoading(10, 'Loading track geometry...');
   await loadTrack();
@@ -114,6 +121,14 @@ async function boot() {
   state.game.weather = settings.weather || 'auto';
   state.game.timeOfDay = settings.timeOfDay != null ? settings.timeOfDay : null;
   await state.game.init();
+
+  // Surface WebGL / init errors as a visible error panel with Retry, not a black screen.
+  if (state.game._initError) {
+    showStartupError(state.game._initError);
+    ui.loading.classList.add('fade-out');
+    return;
+  }
+
   state.game.applyQuality(settings.quality);
   state.game.setCameraZoom(settings.cameraZoom);
   state.game.setCameraRotate2d(!!settings.cameraRotate2d);
@@ -494,6 +509,38 @@ function showFsToast(message) {
   el.classList.remove('hidden');
   clearTimeout(_fsToastTimer);
   _fsToastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+/* ---------- Startup error UI (WebGL / engine init failures) ---------- */
+function showStartupError(message) {
+  state.startupError = message;
+  if (ui.startupErrorMessage) ui.startupErrorMessage.textContent = message;
+  if (ui.startupError) ui.startupError.classList.remove('hidden');
+  // Keep the canvas visible but darkened; the error panel is on top.
+  if (ui.canvas) ui.canvas.style.opacity = '0.25';
+}
+
+function hideStartupError() {
+  state.startupError = null;
+  if (ui.startupError) ui.startupError.classList.add('hidden');
+  if (ui.canvas) ui.canvas.style.opacity = '';
+}
+
+function setupStartupErrorHandlers() {
+  if (ui.btnStartupRetry) {
+    ui.btnStartupRetry.addEventListener('click', () => {
+      hideStartupError();
+      boot().catch((err) => {
+        console.error('Boot retry failed:', err);
+        showStartupError(err && err.message ? err.message : 'Retry failed. Refresh the page.');
+      });
+    });
+  }
+  if (ui.btnStartupDismiss) {
+    ui.btnStartupDismiss.addEventListener('click', () => {
+      hideStartupError();
+    });
+  }
 }
 
 function updateFullscreenUi(isFs) {
@@ -1215,7 +1262,19 @@ function exitToLobbyAfterRace() {
 }
 
 /* ---------- Game start / end ---------- */
-function startSolo(mode) {
+/* ---------- Game start / end ---------- */
+async function startSolo(mode) {
+  // Show a VISIBLE loading screen immediately when PLAY NOW is clicked.
+  // It must NOT be hidden until the first frame has actually rendered.
+  if (ui.loading) {
+    ui.loading.classList.remove('fade-out');
+    ui.loading.style.display = '';
+    ui.loading.style.opacity = '';
+    ui.loading.style.visibility = '';
+    setLoading(0, 'Preparing race...');
+  }
+  state._firstFrameRendered = false;
+
   state.pendingMode = mode;
   state.currentRoom = null;
   const g = state.game;
@@ -1230,12 +1289,26 @@ function startSolo(mode) {
   state.paused = false;
   if (settings.sound) stopMusic();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+  // Force a resize+render so the canvas is ready before we reveal it.
+  g.resize(true);
+  g.forceRender();
+  state._firstFrameRendered = true;
+
+  // Now it is safe to reveal the game canvas and HUD.
   ui.menuLayer.classList.add('in-game');
   ui.hud.classList.remove('hidden');
   ui.resultsOverlay.classList.add('hidden');
   ui.pauseOverlay.classList.add('hidden');
   applySettingsToGame();
   updateTouchControlsVisibility();
+  if (state.currentRoom) state.game.syncRoomPlayers(state.currentRoom.players);
+
+  if (ui.loading) {
+    setLoading(100, 'Ready');
+    await new Promise((r) => setTimeout(r, 200));
+    ui.loading.classList.add('fade-out');
+  }
 
   g.mode = mode;
   g.roomCode = null;
@@ -1856,7 +1929,7 @@ window.addEventListener('beforeunload', shutdownAudio);
 
 boot().catch((err) => {
   console.error('Boot failed', err);
-  ui.loadingStatus.textContent = 'Failed to start. Refresh the page.';
+  showStartupError(err && err.message ? err.message : 'Failed to start the game. Refresh the page.');
   ui.loadingBar.style.width = '100%';
   ui.loadingBar.style.background = '#ff3b5c';
 });

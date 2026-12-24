@@ -123,7 +123,32 @@ export class Game {
     this._contextLost = false;
     this._contextLostAt = 0;
 
+    this._webglSupported = null;   // lazily detected
+    this._initError = null;        // set if init fails; surfaced as error UI
+
     this.quality = settings.quality || 'high';
+  }
+
+  /** Detect whether the browser can create a WebGL rendering context.
+   *  Called before constructing WebGLRenderer so we can show a readable
+   *  error instead of a black screen on devices without WebGL. */
+  static isWebGLSupported() {
+    if (typeof window === 'undefined' || !window.OffscreenCanvas && !document) return false;
+    const canvas = document.createElement('canvas');
+    if (!canvas) return false;
+    const gl =
+      canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl') ||
+      canvas.getContext('webgl2');
+    if (!gl) return false;
+    try {
+      // A real context must be able to clear; a lost context cannot.
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   /** Measure the real CSS layout size of the game viewport (never zero). */
@@ -132,56 +157,71 @@ export class Game {
   }
 
   async init() {
-    const env = getEnvironment(this.environmentId);
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(env.palette.skyHorizon);
-    this.scene.fog = new THREE.Fog(env.palette.fog, env.fogNear, GRAPHICS_PRESETS[this.quality].fogFar);
-
-    // Let CSS own the canvas layout size; renderer.setSize(..., false) only
-    // updates the WebGL drawing buffer. Previously setSize() wrote inline px
-    // styles that CSS could not override in fullscreen, freezing the canvas.
-    this.canvas.style.width = '';
-    this.canvas.style.height = '';
-    const { w, h } = this.getViewportSize();
-
-    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 1500);
-    this.camera.position.set(0, 20, -30);
-
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: GRAPHICS_PRESETS[this.quality].antialias, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(this.getPixelRatio());
-    this.renderer.setSize(w, h, false);
-    this.renderer.shadowMap.enabled = GRAPHICS_PRESETS[this.quality].shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-    this.setupLights();
-    this.trackGroup = buildTrackGroup(this.scene, this.quality, this._worldOptions());
-    this.createPlayerCar();
-    this.effects = new EffectsManager(this.scene, this.quality);
-    this.effects.attachNitro(this.playerCar);
-    this.effects.setWeather(this.effectiveWeather(), env.wetness);
-    this.setupPickups();
-    this._syncEnvironmentLighting();
-    this._perf.startedAt = performance.now();
-
-    window.addEventListener('resize', this._resize);
-    window.addEventListener('orientationchange', this._resize);
-    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
-      window.visualViewport.addEventListener('resize', this._resize);
+    // --- WebGL support check before anything touches the GPU ---
+    if (!Game.isWebGLSupported()) {
+      this._initError = 'WebGL is not supported by this browser.';
+      console.error(this._initError);
+      return;
     }
-    // Fullscreen transitions on mobile often fire without a window resize.
-    for (const ev of ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange']) {
-      document.addEventListener(ev, this._resize);
+
+    try {
+      const env = getEnvironment(this.environmentId);
+      this.scene = new THREE.Scene();
+      this.scene.background = new THREE.Color(env.palette.skyHorizon);
+      this.scene.fog = new THREE.Fog(env.palette.fog, env.fogNear, GRAPHICS_PRESETS[this.quality].fogFar);
+
+      // Let CSS own the canvas layout size; renderer.setSize(..., false) only
+      // updates the WebGL drawing buffer.
+      this.canvas.style.width = '';
+      this.canvas.style.height = '';
+      const { w, h } = this.getViewportSize();
+
+      this.camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 1500);
+      this.camera.position.set(0, 20, -30);
+
+      // --- Low-end Android optimizations ---
+      const preset = GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high;
+      const isLowEnd = preset.pixelRatioCap <= 1.25 || navigator.deviceMemory <= 4;
+      const antialias = isLowEnd ? false : preset.antialias;
+      const dprCap = isLowEnd ? 1.25 : preset.pixelRatioCap;
+
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        antialias,
+        powerPreference: 'high-performance',
+      });
+      this.renderer.setPixelRatio(this.getPixelRatio(dprCap));
+      this.renderer.setSize(w, h, false);
+      this.renderer.shadowMap.enabled = isLowEnd ? false : preset.shadows;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      this.setupLights();
+      this.trackGroup = buildTrackGroup(this.scene, this.quality, this._worldOptions());
+      this.createPlayerCar();
+      this.effects = new EffectsManager(this.scene, this.quality);
+      this.effects.attachNitro(this.playerCar);
+      this.effects.setWeather(this.effectiveWeather(), env.wetness);
+      this.setupPickups();
+      this._syncEnvironmentLighting();
+      this._perf.startedAt = performance.now();
+
+      window.addEventListener('resize', this._resize);
+      window.addEventListener('orientationchange', this._resize);
+      if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+        window.visualViewport.addEventListener('resize', this._resize);
+      }
+      for (const ev of ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange']) {
+        document.addEventListener(ev, this._resize);
+      }
+      this.canvas.addEventListener('webglcontextrestored', this._onContextRestored);
+      this.canvas.addEventListener('webglcontextlost', this._onContextLost);
+      this.applyQuality(this.quality);
+      this.resize();
+    } catch (err) {
+      this._initError = err && err.message ? err.message : 'Failed to initialize the game engine.';
+      console.error('Game init failed:', err);
     }
-    // Three.js restores its GL state on context restore, but the drawing
-    // buffer/viewport must be recalculated for the current CSS size.
-    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored);
-    // Graceful handling when the GPU context is lost (Android fullscreen,
-    // tab switch, orientation change, memory pressure). Prevents the renderer
-    // from spinning on a dead context and schedules recovery.
-    this.canvas.addEventListener('webglcontextlost', this._onContextLost);
-    this.applyQuality(this.quality);
-    this.resize();
   }
 
   _worldOptions() {
@@ -199,8 +239,10 @@ export class Game {
     return this.weather === 'auto' ? env.weather : this.weather;
   }
 
-  getPixelRatio() {
-    return getEffectivePixelRatio(window.devicePixelRatio, GRAPHICS_PRESETS[this.quality]?.pixelRatioCap || 2);
+  getPixelRatio(dprCap = null) {
+    const preset = GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high;
+    const cap = dprCap != null ? dprCap : preset.pixelRatioCap;
+    return getEffectivePixelRatio(window.devicePixelRatio, cap);
   }
 
   applyQuality(quality) {
@@ -208,16 +250,14 @@ export class Game {
     this.quality = quality;
     const preset = GRAPHICS_PRESETS[quality] || GRAPHICS_PRESETS.high;
     if (!this.renderer) return;
-    this.renderer.setPixelRatio(this.getPixelRatio());
     this._lastDpr = 0;
+    this.renderer.setPixelRatio(this.getPixelRatio());
     this.renderer.shadowMap.enabled = preset.shadows;
     if (this.sun) {
       this.sun.castShadow = preset.shadows;
       if (this.sun.shadow && this.sun.shadow.mapSize
           && (this.sun.shadow.mapSize.x !== preset.shadowMapSize || this.sun.shadow.mapSize.y !== preset.shadowMapSize)) {
         this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
-        // Shadow-map resolution is baked when the map is created; drop it so
-        // the next frame rebuilds at the new size.
         if (this.sun.shadow.map) {
           this.sun.shadow.map.dispose();
           this.sun.shadow.map = null;
@@ -226,7 +266,6 @@ export class Game {
     }
     if (this.scene && this.scene.fog) this.scene.fog.far = preset.fogFar;
     if (this.effects) this.effects.setQuality(quality);
-    // Scenery and barrier density are baked into the world group at build time.
     if (changed && this.scene && this.trackGroup) this.rebuildTrack(quality);
     if (this.effects && this.playerCar) this.effects.attachNitro(this.playerCar);
     this.resize();
@@ -528,6 +567,14 @@ export class Game {
     stopEngine();
   }
 
+  isRunning() { return this._running; }
+
+  /** Force a single render frame immediately. Used after the loading screen
+   *  is removed so the user never sees a blank canvas. */
+  forceRender() {
+    if (!this._contextLost) this.render();
+  }
+
   run() {
     if (this._running) return;
     this._running = true;
@@ -631,8 +678,9 @@ export class Game {
   recoverContext() {
     if (!this._contextLost) return false;
     const now = Date.now();
-    // Give the browser up to 2 seconds to fire webglcontextrestored on its own.
-    if (now - this._contextLostAt < 2000) return true;
+    // Give the browser up to 500 ms to fire webglcontextrestored on its own.
+    // On low-end Android a longer wait leaves the screen black too long.
+    if (now - this._contextLostAt < 500) return true;
     // No restore event: force a resize+render which re-creates the drawing
     // buffer and lets Three.js re-upload all WebGL resources.
     this._lastW = 0;

@@ -858,6 +858,36 @@ select.input option { background: #0b1526; color: #eaf6ff; }
 .fs-toast.hidden { opacity: 0; }
 .fs-toast:not(.hidden) { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* ---------- Startup error panel ---------- */
+.startup-error {
+  position: fixed; inset: 0; z-index: 2000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(8px);
+}
+.startup-error.hidden { display: none !important; }
+.startup-error-card {
+  width: min(420px, 88vw);
+  padding: 24px;
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+.startup-error-title {
+  font-family: var(--font-display); font-size: 16px; font-weight: 800;
+  letter-spacing: 1px; color: #ff3b5c; margin: 0 0 10px;
+  text-transform: uppercase;
+}
+.startup-error-message {
+  font-size: 12px; color: var(--muted); margin: 0 0 18px;
+  line-height: 1.5;
+}
+.startup-error .btn-full { width: 100%; }
+.startup-error .btn-secondary { margin-top: 8px; }
+
 /* Pause / settings / results overlays live inside #menu-layer, so never hide
    the whole layer in fullscreen — that makes the paused game appear black and
    hides every fullscreen exit button. .menu-layer.in-game already hides the
