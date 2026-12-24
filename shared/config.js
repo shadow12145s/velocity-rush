@@ -382,7 +382,7 @@
   }
 
   return {
-    version: '4.0.0',
+    version: '6.0.0',
     MAX_PLAYERS,
     TOTAL_LAPS,
     DRIFT_DURATION_MS,
