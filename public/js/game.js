@@ -16,6 +16,7 @@ import { EffectsManager } from './effects.js';
 import { applyTimeOfDay } from './environments.js';
 import { checkLapCrossing } from './lap.js';
 import { AIRacer, AI_PROFILES } from './ai.js';
+import { measureViewport, getEffectivePixelRatio, shouldResize } from './viewport.js';
 
 export { CAMERA_MODES, CAMERA_LABELS };
 
@@ -113,8 +114,17 @@ export class Game {
     this._raf = null;
     this._running = false;
     this._resize = this.resize.bind(this);
+    this._onContextRestored = this.onContextRestored.bind(this);
+    this._lastW = 0;
+    this._lastH = 0;
+    this._lastDpr = 0;
 
     this.quality = settings.quality || 'high';
+  }
+
+  /** Measure the real CSS layout size of the game viewport (never zero). */
+  getViewportSize() {
+    return measureViewport(this.canvas.parentElement || this.canvas, this.canvas, window);
   }
 
   async init() {
@@ -123,12 +133,19 @@ export class Game {
     this.scene.background = new THREE.Color(env.palette.skyHorizon);
     this.scene.fog = new THREE.Fog(env.palette.fog, env.fogNear, GRAPHICS_PRESETS[this.quality].fogFar);
 
-    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1500);
+    // Let CSS own the canvas layout size; renderer.setSize(..., false) only
+    // updates the WebGL drawing buffer. Previously setSize() wrote inline px
+    // styles that CSS could not override in fullscreen, freezing the canvas.
+    this.canvas.style.width = '';
+    this.canvas.style.height = '';
+    const { w, h } = this.getViewportSize();
+
+    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 1500);
     this.camera.position.set(0, 20, -30);
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: GRAPHICS_PRESETS[this.quality].antialias, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.getPixelRatio());
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = GRAPHICS_PRESETS[this.quality].shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -145,6 +162,16 @@ export class Game {
 
     window.addEventListener('resize', this._resize);
     window.addEventListener('orientationchange', this._resize);
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', this._resize);
+    }
+    // Fullscreen transitions on mobile often fire without a window resize.
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange']) {
+      document.addEventListener(ev, this._resize);
+    }
+    // Three.js restores its GL state on context restore, but the drawing
+    // buffer/viewport must be recalculated for the current CSS size.
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored);
     this.applyQuality(this.quality);
     this.resize();
   }
@@ -165,8 +192,7 @@ export class Game {
   }
 
   getPixelRatio() {
-    const dpr = window.devicePixelRatio || 1;
-    return Math.min(GRAPHICS_PRESETS[this.quality]?.pixelRatioCap || 2, dpr);
+    return getEffectivePixelRatio(window.devicePixelRatio, GRAPHICS_PRESETS[this.quality]?.pixelRatioCap || 2);
   }
 
   applyQuality(quality) {
@@ -175,6 +201,7 @@ export class Game {
     const preset = GRAPHICS_PRESETS[quality] || GRAPHICS_PRESETS.high;
     if (!this.renderer) return;
     this.renderer.setPixelRatio(this.getPixelRatio());
+    this._lastDpr = 0;
     this.renderer.shadowMap.enabled = preset.shadows;
     if (this.sun) {
       this.sun.castShadow = preset.shadows;
@@ -194,6 +221,7 @@ export class Game {
     // Scenery and barrier density are baked into the world group at build time.
     if (changed && this.scene && this.trackGroup) this.rebuildTrack(quality);
     if (this.effects && this.playerCar) this.effects.attachNitro(this.playerCar);
+    this.resize();
   }
 
   rebuildTrack(quality) {
@@ -539,23 +567,44 @@ export class Game {
     }
   }
 
+  /**
+   * Resize the WebGL drawing buffer and camera projection from the real CSS
+   * layout size. Skips redundant setSize() calls because reassigning
+   * canvas.width clears the backbuffer and can cause a one-frame black flash.
+   * Always forces an immediate render when dimensions change so the new
+   * buffer is never shown blank.
+   */
   resize() {
-    if (!this.renderer || !this.camera || !this.canvas) return;
-    // Use the canvas's actual rendered size (after CSS/layout) rather than
-    // window.innerWidth/Height. In fullscreen the browser may not have
-    // synced window dimensions yet, but canvas.clientWidth/Height always
-    // reflects the true CSS-computed size. Never allow zero dimensions.
-    const w = Math.max(1, this.canvas.clientWidth);
-    const h = Math.max(1, this.canvas.clientHeight);
-    // updateStyle=false avoids inline style conflicts with our CSS
-    // (width:100%; height:100% on #game-canvas).
+    if (!this.renderer || !this.camera || !this.canvas) return false;
+    const gl = this.renderer.getContext && this.renderer.getContext();
+    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return false;
+    const { w, h } = this.getViewportSize();
+    const dpr = this.getPixelRatio();
+    if (!shouldResize({ w: this._lastW, h: this._lastH, dpr: this._lastDpr }, { w, h, dpr })) return false;
+    this._lastW = w;
+    this._lastH = h;
+    this._lastDpr = dpr;
+    // updateStyle=false: CSS (#game-root / #game-canvas) owns layout size.
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.render();
+    return true;
+  }
+
+  onContextRestored() {
+    this._lastW = 0;
+    this._lastH = 0;
+    this._lastDpr = 0;
+    this.resize();
+    this.render();
   }
 
   render() {
     if (!this.renderer || !this.scene || !this.camera) return;
+    const gl = this.renderer.getContext && this.renderer.getContext();
+    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1474,6 +1523,13 @@ export class Game {
     this.stop();
     window.removeEventListener('resize', this._resize);
     window.removeEventListener('orientationchange', this._resize);
+    if (window.visualViewport && typeof window.visualViewport.removeEventListener === 'function') {
+      window.visualViewport.removeEventListener('resize', this._resize);
+    }
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange']) {
+      document.removeEventListener(ev, this._resize);
+    }
+    if (this.canvas) this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
     this.clearRemotePlayers();
     this.clearAIRacers();
     this.disposePickupVisuals();

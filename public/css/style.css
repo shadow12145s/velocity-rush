@@ -841,8 +841,10 @@ select.input option { background: #0b1526; color: #eaf6ff; }
 .fs-toast.hidden { opacity: 0; }
 .fs-toast:not(.hidden) { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-.is-fullscreen #menu-layer,
-.is-fullscreen .loading-screen,
+/* Pause / settings / results overlays live inside #menu-layer, so never hide
+   the whole layer in fullscreen — that makes the paused game appear black and
+   hides every fullscreen exit button. .menu-layer.in-game already hides the
+   menu during gameplay. */
 .is-fullscreen .rotate-prompt { display: none !important; }
 
 .is-fullscreen .hud-btn-fullscreen.is-active svg { stroke: var(--warn); }
@@ -900,8 +902,10 @@ select.input option { background: #0b1526; color: #eaf6ff; }
 /* Landscape viewport units so the HUD/canvas stay edge-to-edge on Android */
 html, body { height: 100vh; height: 100dvh; overflow: hidden; }
 
-/* Fullscreen: edge-to-edge canvas, no chrome */
-.is-fullscreen #game-canvas { width: 100vw; height: 100vh; height: 100dvh; display: block; }
+/* Fullscreen: 100% of the fullscreen body, not vw/vh (which can differ from
+   the fullscreen element on Android and cause a mismatched WebGL buffer). */
+.is-fullscreen #game-root,
+.is-fullscreen #game-canvas { width: 100%; height: 100%; display: block; }
 .is-fullscreen .hud { inset: 0; }
 .is-fullscreen .hud-bottom { padding-bottom: env(safe-area-inset-bottom, 0); }
 .is-fullscreen .touch-controls { padding-bottom: env(safe-area-inset-bottom, 0); }

@@ -86,7 +86,11 @@ export function createFullscreenController(options = {}) {
   let lastKnown = isFullscreen(doc);
 
   function getRoot() {
-    return options.root || (doc && (doc.documentElement || doc.body)) || null;
+    // Prefer <body> over <html>: on Android WebViews requesting fullscreen on
+    // documentElement can leave position:fixed children on a black compositor
+    // layer. Body is the fullscreen element, so #game-root and all HUD/overlay
+    // descendants remain in the same fullscreen layer.
+    return options.root || (doc && (doc.body || doc.documentElement)) || null;
   }
 
   function getSupport() {
@@ -98,6 +102,11 @@ export function createFullscreenController(options = {}) {
     if (!force && active === lastKnown) return;
     lastKnown = active;
     onChange(active);
+  }
+
+  /** Safety net for WebViews that omit fullscreenchange after enter/exit. */
+  function scheduleNotify() {
+    setTimeout(() => { if (attached) notifyChange(); }, 80);
   }
 
   function handleChange() {
@@ -176,10 +185,10 @@ export function createFullscreenController(options = {}) {
     try {
       await callEnter(target, support.enterFn);
       lockLandscapeIfMobile();
-      // Do NOT call notifyChange() here — wait for the browser's
-      // fullscreenchange event so the CSS layout has settled before
-      // we resize the renderer. Calling onChange too early resizes
-      // against stale window dimensions and causes a black screen.
+      // Wait for the browser's fullscreenchange event so CSS layout has
+      // settled before resizing the renderer. scheduleNotify() is only a
+      // fallback for WebViews that omit the event.
+      scheduleNotify();
       return { ok: true, fullscreen: isFullscreen(doc) };
     } catch (err) {
       const error = describeFullscreenError(err);
@@ -203,6 +212,7 @@ export function createFullscreenController(options = {}) {
       await Promise.resolve(doc[support.exitFn]());
       unlockOrientation();
       // Wait for fullscreenchange event instead of notifying here.
+      scheduleNotify();
       return { ok: true, fullscreen: isFullscreen(doc) };
     } catch (err) {
       const error = describeFullscreenError(err);
