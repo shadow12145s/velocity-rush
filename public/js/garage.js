@@ -20,6 +20,7 @@ export class GaragePreview {
     this.vehicleId = null;
     this.spin = 0;
     this.dragging = false;
+    this._dragPointer = null;
     this.lastX = 0;
     this.rotY = 0.55;
     this.rotX = 0.18;
@@ -78,40 +79,67 @@ export class GaragePreview {
   }
 
   _bindDrag() {
-    if (!this.canvas) return;
+    if (!this.canvas || typeof this.canvas.addEventListener !== 'function') return;
     const down = (e) => {
+      if (e.button != null && e.button !== 0 && e.pointerType === 'mouse') return;
       this.dragging = true;
+      this._dragPointer = e.pointerId;
       this.lastX = e.clientX;
+      if (e.preventDefault) e.preventDefault();
       try { this.canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     };
     const move = (e) => {
       if (!this.dragging) return;
+      if (this._dragPointer != null && e.pointerId !== this._dragPointer) return;
       this.rotY += (e.clientX - this.lastX) * 0.012;
       this.lastX = e.clientX;
     };
-    const up = () => { this.dragging = false; };
+    const up = (e) => {
+      if (this._dragPointer != null && e && e.pointerId !== this._dragPointer) return;
+      this.dragging = false;
+      this._dragPointer = null;
+      try { if (e && this.canvas.releasePointerCapture) this.canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    };
+    this._dragHandlers = { down, move, up };
     this.canvas.addEventListener('pointerdown', down);
     this.canvas.addEventListener('pointermove', move);
     this.canvas.addEventListener('pointerup', up);
     this.canvas.addEventListener('pointercancel', up);
     this.canvas.addEventListener('pointerleave', up);
+    this.canvas.addEventListener('lostpointercapture', up);
   }
 
-  setVehicle(vehicleId, { color, wheelStyle, spoilerStyle }) {
+  setVehicle(vehicleId, options = {}) {
     const veh = getVehicle(vehicleId);
-    if (this.car && this.vehicleId === veh.id && this._color === color
-        && this._wheel === wheelStyle && this._spoiler === spoilerStyle) return;
+    const opts = options || {};
+    const appearance = {
+      color: opts.color || '#00e5ff',
+      finish: opts.finish || 'gloss',
+      stripeStyle: opts.stripeStyle || 'none',
+      underglowColor: opts.underglowColor || '#00e5ff',
+      wheelStyle: opts.wheelStyle || 'spoke',
+      spoilerStyle: opts.spoilerStyle || 'wing',
+      rimColor: opts.rimColor || '#c8d8e8',
+      windowTint: opts.windowTint || 'medium',
+      headlightColor: opts.headlightColor || '#dafaff',
+      taillightColor: opts.taillightColor || '#ff2a5c',
+      upgradeLevels: opts.upgradeLevels || {},
+    };
+    const key = veh.id + '|' + JSON.stringify(appearance);
+    if (this.car && this._key === key) return;
     this.vehicleId = veh.id;
-    this._color = color;
-    this._wheel = wheelStyle;
-    this._spoiler = spoilerStyle;
+    this._color = appearance.color;
+    this._wheel = appearance.wheelStyle;
+    this._spoiler = appearance.spoilerStyle;
+    this._key = key;
     if (!this.scene) return;
     if (this.car) {
       disposeCarMesh(this.car);
       this.car = null;
     }
-    this.car = createCarMesh(color, 'Preview', {
-      vehicleId: veh.id, wheelStyle, spoilerStyle,
+    this.car = createCarMesh(appearance.color, 'Preview', {
+      vehicleId: veh.id,
+      ...appearance,
     });
     this.scene.add(this.car);
   }

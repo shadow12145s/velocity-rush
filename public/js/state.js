@@ -13,11 +13,24 @@ export const DEFAULT_PROFILE = {
   vehicleId: 'apex',
   wheelStyle: 'spoke',
   spoilerStyle: 'wing',
+  // Extended appearance (all optional so v1-v3 profiles keep working).
+  finish: 'gloss',
+  stripeStyle: 'none',
+  underglowColor: '#00e5ff',
+  rimColor: '#c8d8e8',
+  windowTint: 'medium',
+  headlightColor: '#dafaff',
+  taillightColor: '#ff2a5c',
+  // Performance upgrades: 0..MAX_UPGRADE_LEVEL per part.
+  upgrades: { engine: 0, acceleration: 0, topSpeed: 0, nitro: 0, handling: 0, braking: 0 },
 };
 
 export const DEFAULT_SETTINGS = {
   quality: 'high',       // low | medium | high | ultra
   camera: '3d',          // 3d | fpv | hood | 2d
+  cameraZoom: 1,         // 0.75..1.5, 1 = default framing
+  cameraRotate2d: false, // rotate top-down view with the car
+  adaptiveQuality: true, // drop quality a step if frame rate stays low
   environment: 'neon_city',
   weather: 'auto',       // auto | clear | rain | storm
   timeOfDay: null,       // null = automatic day/night cycle
@@ -67,6 +80,9 @@ export function saveLocalStats() { saveJSON(STORAGE_KEYS.localStats, localStats)
 
 export function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 export function lerp(a, b, t) { return a + (b - a) * t; }
+export function damp(current, target, rate, dt) {
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
 
 export function formatTime(ms) {
   if (ms == null || !isFinite(ms) || ms < 0) return '--:--.---';

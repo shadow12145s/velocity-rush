@@ -78,4 +78,20 @@ function getTrackProgress(x, z) {
   return { progress: bestProgress, distanceToCenter: Math.sqrt(bestDist), nearestPoint };
 }
 
-module.exports = { TRACK, ROAD_WIDTH, getTrackProgress };
+function getPointAtProgress(progress) {
+  const total = TRACK.totalLength;
+  const p = ((progress % total) + total) % total;
+  const pts = TRACK.points;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    if (p >= a.dist && p <= a.dist + a.segLen) {
+      const t = (p - a.dist) / (a.segLen || 1);
+      const b = pts[(i + 1) % pts.length];
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, heading: a.heading };
+    }
+  }
+  const a = pts[0];
+  return { x: a.x, z: a.z, heading: a.heading };
+}
+
+module.exports = { TRACK, ROAD_WIDTH, getTrackProgress, getPointAtProgress };

@@ -159,6 +159,11 @@ function broadcastRoomList() {
   io.to('lobby').emit('room:list', getPublicRooms());
 }
 
+function appearanceFromPayload(p) {
+  if (p && p.appearance && typeof p.appearance === 'object') return p.appearance;
+  return p || {};
+}
+
 function emitRoomState(room) {
   io.to(room.code).emit('room:state', room.toLobbyInfo());
 }
@@ -241,6 +246,7 @@ function startCountdown(room) {
         serverNow: now,
         totalLaps: room.totalLaps,
         environment: room.environment,
+        pickups: room.pickupSnapshot(now),
         track: {
           totalLength: TRACK.totalLength,
           checkpoints: TRACK.checkpoints,
@@ -388,7 +394,7 @@ function createRoomForSocket(socket, p = {}) {
     totalLaps,
     environment,
   });
-  room.addPlayer(playerId, name, p.carColor, socket.id, carId);
+  room.addPlayer(playerId, name, p.carColor, socket.id, carId, appearanceFromPayload(p), p.upgrades);
   rooms.set(code, room);
 
   socket.join(code);
@@ -459,7 +465,7 @@ io.on('connection', (socket) => {
 
       if (target) {
         leaveCurrentRoom(socket, 'left');
-        const added = target.addPlayer(playerId, name, p.carColor, socket.id, carId);
+        const added = target.addPlayer(playerId, name, p.carColor, socket.id, carId, appearanceFromPayload(p), p.upgrades);
         if (added) {
           socket.join(target.code);
           socket.data.roomCode = target.code;
@@ -494,7 +500,7 @@ io.on('connection', (socket) => {
       leaveCurrentRoom(socket, 'left');
 
       const carId = CONFIG.VEHICLES[p.carId] ? p.carId : 'apex';
-      const added = room.addPlayer(playerId, name, p.carColor, socket.id, carId);
+      const added = room.addPlayer(playerId, name, p.carColor, socket.id, carId, appearanceFromPayload(p), p.upgrades);
       if (!added) return ack(cb, { ok: false, error: 'Room is full.' });
 
       socket.join(code);
@@ -615,6 +621,30 @@ io.on('connection', (socket) => {
     const updated = room.updatePlayerState(socket.data.playerId, data || {});
     if (!updated) return;
     socket.to(room.code).volatile.emit('player:state', updated);
+  });
+
+  // Authoritative nitro pickup claim: exactly one collector per pad until respawn.
+  socket.on('pickup:collect', (payload, cb) => {
+    try {
+      const room = rooms.get(socket.data.roomCode);
+      if (!room) return ack(cb, { ok: false, error: 'Not in a room.' });
+      const result = room.collectPickup(socket.data.playerId, payload && payload.id);
+      if (result.ok) {
+        io.to(room.code).emit('pickup:collected', {
+          id: result.id,
+          playerId: result.playerId,
+          x: result.x,
+          z: result.z,
+          until: result.until,
+          respawnInMs: result.respawnInMs,
+          nitroGain: result.nitroGain,
+        });
+      }
+      ack(cb, result);
+    } catch (e) {
+      console.error('pickup:collect error', e);
+      ack(cb, { ok: false, error: 'Could not collect pickup.' });
+    }
   });
 
   // Hint that the local car crossed the line. The server still decides whether

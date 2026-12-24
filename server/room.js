@@ -1,7 +1,11 @@
-const { TRACK, getTrackProgress } = require('./track');
+const { TRACK, getTrackProgress, getPointAtProgress } = require('./track');
 
 const CAR_COLORS = ['#ff3b5c', '#2b8cff', '#00f5d4', '#ffb02e', '#a86bff', '#00e5ff', '#ff2bd6', '#7dffb0'];
-const { VEHICLES, ENVIRONMENTS } = require('../shared/config');
+const {
+  VEHICLES, ENVIRONMENTS, MAX_UPGRADE_LEVEL,
+  normalizeAppearance, normalizeUpgrades,
+  PICKUPS, PICKUP_RADIUS, PICKUP_RESPAWN_MS, PICKUP_NITRO_GAIN,
+} = require('../shared/config');
 const MAX_PLAYERS = 4; // VELOCITY RUSH 3.0: 4-player real-time multiplayer cap
 const TOTAL_LAPS = 3;
 // Highest believable ground speed is ~96 m/s (nitro). Allow generous network slack.
@@ -33,6 +37,70 @@ class Room {
     this.countdownValue = 0;
     this.createdAt = Date.now();
     this.raceStartAt = null;
+    // Authoritative nitro pickup pads (see shared/config.js PICKUPS).
+    this.pickups = new Map();
+    this.resetPickups();
+  }
+
+  pickupPosition(def) {
+    const pt = getPointAtProgress((def.fraction || 0) * TRACK.totalLength);
+    const hx = Math.sin(pt.heading);
+    const hz = Math.cos(pt.heading);
+    return { x: pt.x - hz * (def.side || 0), z: pt.z + hx * (def.side || 0) };
+  }
+
+  resetPickups(now = Date.now()) {
+    this.pickups.clear();
+    for (const def of PICKUPS) {
+      const pos = this.pickupPosition(def);
+      this.pickups.set(def.id, { id: def.id, x: pos.x, z: pos.z, availableAt: 0, lastCollector: null });
+    }
+  }
+
+  pickupSnapshot(now = Date.now()) {
+    return Array.from(this.pickups.values()).map((pk) => ({
+      id: pk.id,
+      x: pk.x,
+      z: pk.z,
+      availableAt: pk.availableAt,
+      respawnInMs: Math.max(0, (pk.availableAt || 0) - now),
+      nitroGain: PICKUP_NITRO_GAIN,
+    }));
+  }
+
+  /**
+   * Single-collector pickup claim. Trusted player position is used for range
+   * (plus a small lag allowance for the 15 Hz update rate). The first valid
+   * claim sets availableAt in the future, so every other claim is rejected
+   * until the respawn window has elapsed.
+   */
+  collectPickup(playerId, pickupId, now = Date.now()) {
+    const p = this.players.get(playerId);
+    if (!p || !p.connected) return { ok: false, error: 'Not in this race.' };
+    if (this.state !== 'racing' || !this.raceStartAt) return { ok: false, error: 'Race is not active.' };
+    if (p.finished) return { ok: false, error: 'Race already finished.' };
+    const id = Number(pickupId);
+    const pk = this.pickups.get(id);
+    if (!pk) return { ok: false, error: 'Unknown pickup.' };
+    if (now < (pk.availableAt || 0)) {
+      return { ok: false, error: 'Pickup already collected.', availableInMs: Math.max(0, (pk.availableAt || 0) - now) };
+    }
+    // Trusted server position may trail the client by up to one 15 Hz update.
+    const lagAllowance = Math.min(14, Math.max(0, (now - (p.lastUpdate || now)) / 1000) * MAX_PLAUSIBLE_SPEED + 6);
+    const dist = Math.hypot(p.x - pk.x, p.z - pk.z);
+    if (dist > PICKUP_RADIUS + lagAllowance) return { ok: false, error: 'Too far from pickup.' };
+    pk.availableAt = now + PICKUP_RESPAWN_MS;
+    pk.lastCollector = playerId;
+    return {
+      ok: true,
+      id: pk.id,
+      playerId,
+      x: pk.x,
+      z: pk.z,
+      until: pk.availableAt,
+      respawnInMs: PICKUP_RESPAWN_MS,
+      nitroGain: PICKUP_NITRO_GAIN,
+    };
   }
 
   toLobbyInfo() {
@@ -49,6 +117,7 @@ class Room {
       elapsedMs: this.state === 'racing' && this.raceStartAt ? Math.max(0, Date.now() - this.raceStartAt) : 0,
       playerCount: this.players.size,
       players: Array.from(this.players.values()).map((p) => this.publicPlayer(p)),
+      pickups: this.pickupSnapshot(),
     };
   }
 
@@ -58,6 +127,8 @@ class Room {
       name: p.name,
       carColor: p.carColor,
       carId: p.carId,
+      appearance: p.appearance ? { ...p.appearance } : normalizeAppearance({ color: p.carColor }, p.carColor),
+      upgrades: p.upgrades ? { ...p.upgrades } : normalizeUpgrades(null),
       ready: p.ready,
       isHost: p.id === this.hostId,
       connected: p.connected,
@@ -82,7 +153,7 @@ class Room {
     };
   }
 
-  addPlayer(playerId, name, preferredColor, socketId = null, carId = 'apex') {
+  addPlayer(playerId, name, preferredColor, socketId = null, carId = 'apex', appearanceRaw = null, upgradesRaw = null) {
     if (this.players.has(playerId)) return this.players.get(playerId);
     if (this.players.size >= this.maxPlayers) return null;
     const chosenVehicle = VEHICLES[carId] ? carId : 'apex';
@@ -91,6 +162,10 @@ class Room {
     if (!carColor || usedColors.has(carColor)) {
       carColor = CAR_COLORS.find((c) => !usedColors.has(c)) || CAR_COLORS[this.players.size % CAR_COLORS.length];
     }
+    // Sanitize every appearance field; server-selected unique body color wins.
+    const appearanceSrc = appearanceRaw && typeof appearanceRaw === 'object' ? appearanceRaw : {};
+    const appearance = normalizeAppearance({ ...appearanceSrc, color: carColor }, carColor);
+    const upgrades = normalizeUpgrades(upgradesRaw);
     const spawnIndex = this.players.size;
     const start = this.getSpawnPoint(spawnIndex);
     const player = {
@@ -98,6 +173,8 @@ class Room {
       name: (name || 'Racer').toString().slice(0, 16).trim() || 'Racer',
       carColor,
       carId: chosenVehicle,
+      appearance,
+      upgrades,
       ready: false,
       connected: true,
       socketId,
@@ -319,6 +396,7 @@ class Room {
       p.finished = false; p.finishTimeMs = null; p.bestLapMs = null; p.lastLapMs = null;
       p.lapStartMs = null; p.position = 0; p.lastUpdate = now;
     }
+    this.resetPickups(now);
   }
 
   resetForRace() {

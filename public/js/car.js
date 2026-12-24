@@ -1,10 +1,34 @@
 import * as THREE from '/vendor/three.module.js';
 import { getVehicle } from './config.js';
 
+const FINISHES = {
+  gloss: { roughness: 0.18, metalness: 0.55, emissive: 0.0 },
+  metallic: { roughness: 0.3, metalness: 0.88, emissive: 0.03 },
+  matte: { roughness: 0.74, metalness: 0.22, emissive: 0.0 },
+  chrome: { roughness: 0.06, metalness: 0.98, emissive: 0.05 },
+};
+
+const TINTS = {
+  light: { color: 0x2c6d8c, opacity: 0.55, emissive: 0x0a3550, emissiveIntensity: 0.22 },
+  medium: { color: 0x09243c, opacity: 0.82, emissive: 0x0a4d7a, emissiveIntensity: 0.28 },
+  dark: { color: 0x05101c, opacity: 0.94, emissive: 0x082840, emissiveIntensity: 0.16 },
+  limo: { color: 0x02060c, opacity: 1.0, emissive: 0x04121e, emissiveIntensity: 0.1 },
+};
+
+function safeHex(value, fallback) {
+  return (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) ? value : fallback;
+}
+
+function lvl(levels, key) {
+  const n = Math.floor(Number(levels && levels[key]));
+  return Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 0;
+}
+
 /**
  * Procedural futuristic sports car mesh with configurable vehicle silhouette,
- * paint, wheels and spoiler. Keeps the v1 `createCarMesh(color, name)` API and
- * `userData.wheels` / `frontWheels` contract for wheel animation.
+ * paint finish, stripes, wheels, spoiler, tint, lights, underglow and visible
+ * performance-upgrade details. Keeps the v1 `createCarMesh(color, name)`
+ * and `userData.wheels` / `frontWheels` contracts for wheel animation.
  */
 export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   const veh = getVehicle(options.vehicleId);
@@ -14,39 +38,85 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   const ride = shape.rideHeight || 0.55;
   const cabinH = shape.cabinHeight || 0.6;
   const nose = shape.nose || 0.35;
+
+  const finish = FINISHES[options.finish] ? options.finish : 'gloss';
+  const finishSpec = FINISHES[finish];
+  const stripeStyle = ['none', 'dual', 'center', 'side'].includes(options.stripeStyle) ? options.stripeStyle : 'none';
   const wheelStyle = options.wheelStyle || 'spoke';
   const spoilerStyle = options.spoilerStyle || 'wing';
-  const accent = options.accentColor || '#00e5ff';
+  const underglowColor = safeHex(options.underglowColor || options.accentColor, '#00e5ff');
+  const rimColor = safeHex(options.rimColor, '#c8d8e8');
+  const tintKey = TINTS[options.windowTint] ? options.windowTint : 'medium';
+  const tintSpec = TINTS[tintKey];
+  const headlightColor = safeHex(options.headlightColor, '#dafaff');
+  const taillightColor = safeHex(options.taillightColor, '#ff2a5c');
+  const levels = options.upgradeLevels || {};
+  const engineLvl = lvl(levels, 'engine');
+  const accelLvl = lvl(levels, 'acceleration');
+  const topSpeedLvl = lvl(levels, 'topSpeed');
+  const nitroLvl = lvl(levels, 'nitro');
+  const handlingLvl = lvl(levels, 'handling');
+  const brakingLvl = lvl(levels, 'braking');
+
+  const bodyColor = safeHex(color, '#ff3b5c');
+  const bodyHex = parseInt(bodyColor.slice(1), 16);
+  const bodyLum = (0.2126 * ((bodyHex >> 16) & 255) + 0.7152 * ((bodyHex >> 8) & 255) + 0.0722 * (bodyHex & 255)) / 255;
+  const stripeColor = bodyLum > 0.62 ? '#0c1422' : '#f2fbff';
 
   const group = new THREE.Group();
   group.name = 'car';
   group.userData.name = name;
   group.userData.vehicleId = veh.id;
+  group.userData.finish = finish;
+  group.userData.stripeStyle = stripeStyle;
+  group.userData.underglowColor = underglowColor;
+  group.userData.windowTint = tintKey;
+  group.userData.upgradeLevels = { ...levels };
 
-  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.72 });
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: bodyColor,
+    roughness: finishSpec.roughness,
+    metalness: finishSpec.metalness,
+    emissive: new THREE.Color(bodyColor).multiplyScalar(finishSpec.emissive),
+  });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0b1019, roughness: 0.55, metalness: 0.5 });
   const carbonMat = new THREE.MeshStandardMaterial({ color: 0x141a26, roughness: 0.35, metalness: 0.75 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: stripeColor, roughness: 0.3, metalness: 0.6 });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x09243c, emissive: 0x0a4d7a, emissiveIntensity: 0.28,
-    roughness: 0.08, metalness: 0.65, transparent: true, opacity: 0.88,
+    color: tintSpec.color, emissive: tintSpec.emissive, emissiveIntensity: tintSpec.emissiveIntensity,
+    roughness: 0.08, metalness: 0.65, transparent: tintSpec.opacity < 1, opacity: tintSpec.opacity,
   });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xdafaff, emissive: 0x8beeff, emissiveIntensity: 1.8 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2a5c, emissive: 0xff1b52, emissiveIntensity: 1.5 });
-  const neonMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.85 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xc8d8e8, roughness: 0.22, metalness: 0.9 });
+  const headMat = new THREE.MeshStandardMaterial({ color: headlightColor, emissive: headlightColor, emissiveIntensity: 1.8 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: taillightColor, emissive: taillightColor, emissiveIntensity: 1.5 });
+  const neonMat = new THREE.MeshBasicMaterial({ color: underglowColor, transparent: true, opacity: 0.85 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.22, metalness: 0.9 });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x0d0f14, roughness: 0.92, metalness: 0.05 });
-  const brakeMat = new THREE.MeshStandardMaterial({ color: 0xff5b3b, emissive: 0x8a1c08, emissiveIntensity: 0.4, metalness: 0.6, roughness: 0.3 });
+  const brakeMat = new THREE.MeshStandardMaterial({
+    color: 0xff5b3b, emissive: 0x8a1c08,
+    emissiveIntensity: 0.4 + brakingLvl * 0.22 + (options.braking ? 1.1 : 0),
+    metalness: 0.6, roughness: 0.3,
+  });
+  const engineGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x2a8cff, emissive: 0x2f9bff, emissiveIntensity: 0.35 + engineLvl * 0.32,
+    roughness: 0.3, metalness: 0.6,
+  });
+  const tankMat = new THREE.MeshStandardMaterial({
+    color: 0x1c7fa8, emissive: 0x00a8e8, emissiveIntensity: 0.25 + nitroLvl * 0.2,
+    roughness: 0.25, metalness: 0.8,
+  });
+  group.userData.materials = { bodyMat, glassMat, headMat, tailMat, neonMat, rimMat, brakeMat };
 
-  // --- Lower wedge chassis ---
+  // --- Lower wedge chassis (handling upgrades sit slightly lower) ---
+  const rideOffset = handlingLvl * 0.012;
   const lower = new THREE.Mesh(new THREE.BoxGeometry(width, ride * 0.85, length), bodyMat);
-  lower.position.set(0, ride, 0);
+  lower.position.set(0, ride - rideOffset, 0);
   lower.castShadow = true;
   lower.receiveShadow = true;
   group.add(lower);
 
   // Sloped nose/hood
   const hood = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.26, length * 0.36), bodyMat);
-  hood.position.set(0, ride + 0.14, length * 0.3);
+  hood.position.set(0, ride + 0.14 - rideOffset, length * 0.3);
   hood.rotation.x = -nose * 0.22;
   hood.castShadow = true;
   group.add(hood);
@@ -58,6 +128,19 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   const diffuser = new THREE.Mesh(new THREE.BoxGeometry(width + 0.06, 0.24, 0.5), carbonMat);
   diffuser.position.set(0, 0.3, -length / 2 - 0.02);
   group.add(diffuser);
+
+  // Top-speed aero canards (visible aero stage)
+  if (topSpeedLvl > 0) {
+    const finGeo = new THREE.BoxGeometry(0.08, 0.05, 0.4 + topSpeedLvl * 0.06);
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 2; k++) {
+        const fin = new THREE.Mesh(finGeo, carbonMat);
+        fin.position.set(s * (width * 0.47), 0.31 + k * 0.03, length / 2 - 0.12 - k * 0.5);
+        fin.rotation.y = s * 0.22;
+        group.add(fin);
+      }
+    }
+  }
 
   // --- Cabin canopy (sculpted trapezoid) ---
   const cabinGeo = new THREE.CylinderGeometry(width * 0.36, width * 0.46, cabinH + 0.28, 4, 1);
@@ -77,20 +160,47 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   rearGlass.position.set(0, ride + 0.45 + cabinH * 0.32, -length * 0.22);
   rearGlass.rotation.x = 0.62;
   group.add(rearGlass);
-  // Side windows
+  // Side windows + neon sill accent
   for (const s of [-1, 1]) {
     const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, cabinH * 0.55, length * 0.26), glassMat);
     sideGlass.position.set(s * width * 0.42, ride + 0.55 + cabinH * 0.3, -0.24);
     group.add(sideGlass);
-    // Side neon sill accent
     const sill = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, length * 0.72), neonMat);
     sill.position.set(s * (width / 2 + 0.02), 0.42, 0);
     group.add(sill);
   }
   // Roof spine
+  const roofY = ride + 0.55 + cabinH * 0.78;
   const roof = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, 0.07, length * 0.28), carbonMat);
-  roof.position.set(0, ride + 0.55 + cabinH * 0.78, -0.26);
+  roof.position.set(0, roofY, -0.26);
   group.add(roof);
+
+  // --- Paint stripes ---
+  if (stripeStyle === 'dual' || stripeStyle === 'center') {
+    const stripeWidth = stripeStyle === 'center' ? width * 0.2 : width * 0.085;
+    const xs = stripeStyle === 'center' ? [0] : [-width * 0.14, width * 0.14];
+    for (const sx of xs) {
+      // Hood stripe
+      const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(stripeWidth, 0.022, length * 0.36), stripeMat);
+      hoodStripe.position.set(sx, ride + 0.281 - rideOffset + Math.abs(sx) * 0.02, length * 0.3);
+      hoodStripe.rotation.x = -nose * 0.22;
+      group.add(hoodStripe);
+      // Roof stripe
+      const roofStripe = new THREE.Mesh(new THREE.BoxGeometry(stripeWidth, 0.024, length * 0.26), stripeMat);
+      roofStripe.position.set(sx * 0.86, roofY + 0.048, -0.26);
+      group.add(roofStripe);
+      // Rear deck stripe
+      const rearStripe = new THREE.Mesh(new THREE.BoxGeometry(stripeWidth, 0.022, length * 0.24), stripeMat);
+      rearStripe.position.set(sx, ride + ride * 0.425 + 0.012 - rideOffset, -length * 0.3);
+      group.add(rearStripe);
+    }
+  } else if (stripeStyle === 'side') {
+    for (const s of [-1, 1]) {
+      const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.13, length * 0.74), stripeMat);
+      sideStripe.position.set(s * (width / 2 + 0.018), ride + 0.045 - rideOffset, 0);
+      group.add(sideStripe);
+    }
+  }
 
   // --- Lights ---
   const hlGeo = new THREE.BoxGeometry(width * 0.26, 0.12, 0.1);
@@ -102,13 +212,35 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   const tailBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.82, 0.13, 0.09), tailMat);
   tailBar.position.set(0, ride + 0.16, -length / 2 - 0.03);
   group.add(tailBar);
-  // Twin exhausts
-  const exhaustGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.25, 10);
+
+  // Engine upgrade glow strip under the hood lip
+  if (engineLvl > 0) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(width * 0.5, 0.028, 0.07), engineGlowMat);
+    vent.position.set(0, ride + 0.265 - rideOffset, length * 0.47);
+    group.add(vent);
+    const vent2 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.34, 0.03, 0.07), engineGlowMat);
+    vent2.position.set(0, roofY + 0.042, length * 0.14);
+    group.add(vent2);
+  }
+
+  // Twin exhausts (engine upgrades enlarge the tips)
+  const exhaustGeo = new THREE.CylinderGeometry(0.11 + engineLvl * 0.009, 0.11 + engineLvl * 0.009, 0.25 + engineLvl * 0.02, 10);
   for (const s of [-1, 1]) {
-    const ex = new THREE.Mesh(exhaustGeo, rimMat);
+    const ex = new THREE.Mesh(exhaustGeo, engineLvl >= 3 ? engineGlowMat : rimMat);
     ex.rotation.x = Math.PI / 2;
     ex.position.set(s * 0.48, 0.38, -length / 2 - 0.15);
     group.add(ex);
+  }
+
+  // Nitro canisters (nitro capacity upgrades show visible tanks)
+  if (nitroLvl > 0) {
+    const tankGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.62, 12);
+    for (const s of [-1, 1]) {
+      const tank = new THREE.Mesh(tankGeo, tankMat);
+      tank.rotation.x = Math.PI / 2;
+      tank.position.set(s * 0.24, roofY - 0.06, -length * 0.33);
+      group.add(tank);
+    }
   }
 
   // --- Spoiler customization ---
@@ -124,13 +256,13 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
         leg.position.set(s * width * 0.34, ride + 0.42, -length / 2 + 0.2);
         group.add(leg);
       }
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(width * 1.02, 0.08, 0.58), carbonMat);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(width * (1.02 + topSpeedLvl * 0.025), 0.08, 0.58), carbonMat);
       wing.position.set(0, ride + 0.68, -length / 2 + 0.18);
       wing.rotation.x = 0.08;
       group.add(wing);
       for (const s of [-1, 1]) {
         const endplate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.62), bodyMat);
-        endplate.position.set(s * width * 0.5, ride + 0.68, -length / 2 + 0.18);
+        endplate.position.set(s * width * (0.51 + topSpeedLvl * 0.0125), ride + 0.68, -length / 2 + 0.18);
         group.add(endplate);
       }
     }
@@ -138,11 +270,12 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
 
   // --- Wheels ---
   const wheelRadius = 0.42;
-  const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.34, 16);
+  const wheelWidth = 0.34 + handlingLvl * 0.012;
+  const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 16);
   const rimGeo = wheelStyle === 'disc'
-    ? new THREE.CylinderGeometry(0.27, 0.27, 0.37, 16)
-    : new THREE.CylinderGeometry(0.26, 0.26, 0.37, wheelStyle === 'turbine' ? 12 : 8);
-  const brakeGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12);
+    ? new THREE.CylinderGeometry(0.27, 0.27, wheelWidth + 0.03, 16)
+    : new THREE.CylinderGeometry(0.26, 0.26, wheelWidth + 0.03, wheelStyle === 'turbine' ? 12 : 8);
+  const brakeGeo = new THREE.CylinderGeometry(0.2 + brakingLvl * 0.014, 0.2 + brakingLvl * 0.014, 0.1, 12);
   const spokeGeo = new THREE.BoxGeometry(0.05, 0.36, 0.06);
 
   const wheelPositions = [
@@ -168,6 +301,14 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
         spoke.position.set(idx % 2 === 0 ? -0.19 : 0.19, 0, 0);
         spin.add(spoke);
       }
+    } else if (wheelStyle === 'turbine' && accelLvl >= 2) {
+      // Turbine blades get a subtle glow at higher acceleration tunes.
+      for (let k = 0; k < 3; k++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.1), engineGlowMat);
+        blade.rotation.x = (k / 3) * Math.PI * 2;
+        blade.position.set(idx % 2 === 0 ? -0.19 : 0.19, 0, 0);
+        spin.add(blade);
+      }
     }
     spin.add(rim);
     const brake = new THREE.Mesh(brakeGeo, brakeMat);
@@ -183,14 +324,19 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   group.userData.wheels = wheels;
   group.userData.frontWheels = wheels.slice(0, 2);
 
-  // --- Underglow plane ---
+  // --- Underglow plane (nitro tuning brightens it) ---
   const glow = new THREE.Mesh(
     new THREE.PlaneGeometry(width * 1.05, length * 0.95),
-    new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false })
+    new THREE.MeshBasicMaterial({
+      color: underglowColor, transparent: true,
+      opacity: Math.min(0.34, 0.15 + nitroLvl * 0.03),
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
   );
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = 0.05;
   group.add(glow);
+  group.userData.underglow = glow;
 
   return group;
 }
@@ -209,6 +355,15 @@ export function updateCarWheels(carMesh, speed, steerAngle, dt) {
   for (const w of carMesh.userData.frontWheels) {
     w.rotation.y = steerAngle * 0.8;
   }
+}
+
+/** Update brake-light glow dynamically (e.g. while braking / drifting). */
+export function setCarBrakeLights(carMesh, active) {
+  const mat = carMesh && carMesh.userData && carMesh.userData.materials && carMesh.userData.materials.brakeMat;
+  if (!mat) return;
+  const levels = carMesh.userData.upgradeLevels || {};
+  const lvlBrake = Math.max(0, Math.min(5, Math.floor(Number(levels.braking) || 0)));
+  mat.emissiveIntensity = 0.4 + lvlBrake * 0.22 + (active ? 1.1 : 0);
 }
 
 export function disposeCarMesh(carMesh) {

@@ -830,3 +830,93 @@ select.input option { background: #0b1526; color: #eaf6ff; }
   .touch-mode .drift-pill { padding: 3px 8px; gap: 6px; }
   .touch-mode .env-pill { display: none; }
 }
+
+/* ============ FULLSCREEN / CINEMATIC / SPEED FX ============ */
+.fs-toast {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%) translateY(-120px);
+  padding: 8px 14px; border-radius: 4px; background: rgba(5,10,22,0.9); border: 1px solid var(--line-strong);
+  color: var(--accent); font-family: var(--font-display); font-size: 11px; font-weight: 800; letter-spacing: 1px;
+  z-index: 9999; pointer-events: none; opacity: 0; transition: transform 220ms ease, opacity 220ms ease;
+}
+.fs-toast.hidden { opacity: 0; }
+.fs-toast:not(.hidden) { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.is-fullscreen #menu-layer,
+.is-fullscreen .loading-screen,
+.is-fullscreen .rotate-prompt { display: none !important; }
+
+.is-fullscreen .hud-btn-fullscreen.is-active svg { stroke: var(--warn); }
+
+.cinematic-bars {
+  position: fixed; inset: 0; z-index: 16; pointer-events: none; display: flex; flex-direction: column;
+}
+.cinematic-bars i {
+  flex: 1; background: #000;
+  transition: height 0.7s cubic-bezier(0.2,0.8,0.2,1);
+}
+.cinematic-bars i:first-child { height: 0; }
+.cinematic-bars i:last-child { height: 0; }
+.cinematic-bars.show i { height: 9vw; max-height: 14vh; }
+.cinematic-active .hud-bottom { opacity: 0.55; }
+
+.speed-fx {
+  position: fixed; inset: 0; z-index: 15; pointer-events: none;
+  background: radial-gradient(circle at 50% 0%, transparent 0%, rgba(0,0,0,0) 40%, rgba(0,229,255,0.02) 100%);
+  opacity: 0; transition: opacity 0.35s linear, transform 0.2s linear;
+}
+
+/* Garage: new option groups */
+.garage-options h3.panel-heading {
+  font-size: 10px; font-weight: 800; letter-spacing: 1.5px; margin-top: 18px; margin-bottom: 8px;
+  color: var(--muted); text-transform: uppercase;
+}
+.garage-options .color-grid {
+  display: grid; grid-template-columns: repeat(4, 44px); gap: 10px; margin-bottom: 8px;
+}
+.garage-options .color-swatch {
+  width: 44px; height: 44px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14);
+  background: var(--sw, #fff); cursor: pointer; transition: all var(--transition);
+}
+.garage-options .color-swatch.selected { box-shadow: 0 0 0 3px var(--accent), 0 0 20px var(--sw, #00e5ff); border-color: var(--accent); }
+
+.upgrade-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.upgrade-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: rgba(0,0,0,0.2); border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px;
+}
+.upgrade-row label { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #c6d6e8; min-width: 100px; }
+.upgrade-row .range-input { flex: 1; max-width: 150px; margin: 0 6px; }
+.upgrade-row .upgrade-val { font-family: var(--font-display); font-size: 11px; font-weight: 800; color: var(--accent); width: 40px; text-align: right; }
+
+.range-input { -webkit-appearance: none; width: 140px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); outline: none; }
+.range-input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: none; cursor: pointer; box-shadow: 0 0 10px rgba(0,229,255,0.55); }
+.range-input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: none; cursor: pointer; }
+
+/* Settings: new rows */
+#set-zoom-value { font-family: var(--font-display); font-weight: 800; color: var(--accent); margin-left: 6px; }
+.setting-inline-val { font-family: var(--font-display); font-size: 12px; font-weight: 800; color: var(--accent); margin-left: 6px; }
+.btn-secondary.btn-small { padding: 6px 14px; font-size: 11px; }
+
+/* Landscape viewport units so the HUD/canvas stay edge-to-edge on Android */
+html, body { height: 100dvh; overflow: hidden; }
+
+/* Fullscreen: edge-to-edge canvas, no chrome */
+.is-fullscreen #game-canvas { width: 100vw; height: 100dvh; display: block; }
+.is-fullscreen .hud { inset: 0; }
+.is-fullscreen .hud-bottom { padding-bottom: env(safe-area-inset-bottom, 0); }
+.is-fullscreen .touch-controls { padding-bottom: env(safe-area-inset-bottom, 0); }
+.is-fullscreen .hud-top { padding-left: env(safe-area-inset-left, 0); padding-right: env(safe-area-inset-right, 0); padding-top: env(safe-area-inset-top, 0); }
+.is-fullscreen .hud-bottom-left { padding-left: env(safe-area-inset-left, 0); }
+.is-fullscreen .hud-bottom-right { padding-right: env(safe-area-inset-right, 0); }
+
+/* Responsive landscape HUD portrait fallback */
+@media (max-width: 720px) {
+  .garage-options .color-grid { grid-template-columns: repeat(4, 40px); gap: 8px; }
+  .upgrade-row { flex-wrap: wrap; gap: 8px; }
+  .upgrade-row label { min-width: auto; flex-basis: 34%; font-size: 9px; }
+  .upgrade-row .range-input { max-width: 90px; margin-right: 4px; }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .garage-options h3.panel-heading { margin-top: 10px; font-size: 9px; }
+  .upgrade-list { gap: 6px; }
+}

@@ -25,13 +25,15 @@
         <div class="loading-bar" id="loading-bar"></div>
       </div>
       <div class="loading-status" id="loading-status">Initializing engine...</div>
-      <div class="loading-tip" id="loading-tip">TIP: Use SHIFT for Nitro boost on straights.</div>
+      <div class="loading-tip" id="loading-tip">TIP: Hold NITRO (SHIFT) on straights and grab glowing pickups to refill it.</div>
     </div>
   </div>
 
   <!-- 3D canvas mount -->
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
+    <div id="speed-fx" class="speed-fx" aria-hidden="true"></div>
+    <div id="cinematic-bars" class="cinematic-bars" aria-hidden="true"><i></i><i></i></div>
 
     <!-- In-game HUD -->
     <div id="hud" class="hud hidden">
@@ -139,8 +141,11 @@
       <div id="race-message" class="race-message hidden"></div>
 
       <!-- Pause/menu button -->
-      <button id="btn-pause" class="hud-btn hud-btn-pause" aria-label="Pause">
+      <button id="btn-pause" class="hud-btn hud-btn-pause" aria-label="Pause" title="Pause (Esc)">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="5" y="4" width="3" height="16" rx="1"/><rect x="12" y="4" width="3" height="16" rx="1"/></svg>
+      </button>
+      <button id="btn-fullscreen-hud" class="hud-btn hud-btn-fullscreen" data-fullscreen-toggle aria-label="Toggle fullscreen" aria-pressed="false" title="Fullscreen (F)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
       </button>
     </div>
 
@@ -186,6 +191,8 @@
     <div class="rotate-sub">Velocity Rush is built for 16:9 landscape racing.</div>
   </div>
 
+  <div id="fs-toast" class="fs-toast hidden" role="status" aria-live="polite"></div>
+
   <!-- Main Menu / Screens -->
   <div id="menu-layer" class="menu-layer">
     <div class="menu-bg">
@@ -200,6 +207,10 @@
         <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">3.0</span></div>
       </div>
       <div class="header-right">
+        <button class="fs-btn menu-fs-btn" id="btn-fullscreen-menu" data-fullscreen-toggle aria-label="Toggle fullscreen" aria-pressed="false" title="Fullscreen (F)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          <span class="fs-btn-label">FULLSCREEN</span>
+        </button>
         <div class="connection-badge" id="connection-badge">
           <span class="conn-dot"></span>
           <span class="conn-text">OFFLINE</span>
@@ -287,6 +298,10 @@
         <span>C Camera</span>
         <span class="dot"></span>
         <span>SPACE Handbrake</span>
+        <span class="dot"></span>
+        <span>+/- Zoom</span>
+        <span class="dot"></span>
+        <span>F Fullscreen</span>
       </div>
     </section>
 
@@ -518,6 +533,20 @@
               <button class="color-swatch" data-color="#ff2bd6" style="--sw:#ff2bd6"></button>
               <button class="color-swatch" data-color="#e8f8ff" style="--sw:#e8f8ff"></button>
             </div>
+            <h3 class="panel-heading">FINISH</h3>
+            <div class="option-row" id="finish-options">
+              <button class="opt-btn" data-finish="gloss">GLOSS</button>
+              <button class="opt-btn" data-finish="metallic">METALLIC</button>
+              <button class="opt-btn" data-finish="matte">MATTE</button>
+              <button class="opt-btn" data-finish="chrome">CHROME</button>
+            </div>
+            <h3 class="panel-heading">STRIPES</h3>
+            <div class="option-row" id="stripe-options">
+              <button class="opt-btn" data-stripe="none">NONE</button>
+              <button class="opt-btn" data-stripe="dual">DUAL</button>
+              <button class="opt-btn" data-stripe="center">CENTER</button>
+              <button class="opt-btn" data-stripe="side">SIDE</button>
+            </div>
             <h3 class="panel-heading">WHEELS</h3>
             <div class="option-row" id="wheel-options">
               <button class="opt-btn" data-wheel="spoke">SPOKE</button>
@@ -530,8 +559,84 @@
               <button class="opt-btn" data-spoiler="lip">LIP</button>
               <button class="opt-btn" data-spoiler="wing">WING</button>
             </div>
+            <h3 class="panel-heading">WINDOW TINT</h3>
+            <div class="option-row" id="tint-options">
+              <button class="opt-btn" data-tint="light">LIGHT</button>
+              <button class="opt-btn" data-tint="medium">MEDIUM</button>
+              <button class="opt-btn" data-tint="dark">DARK</button>
+              <button class="opt-btn" data-tint="limo">LIMO</button>
+            </div>
+            <h3 class="panel-heading">UNDERGLOW</h3>
+            <div class="color-grid" id="underglow-options">
+              <button class="color-swatch" data-underglow="#00e5ff" style="--sw:#00e5ff" aria-label="Cyan underglow"></button>
+              <button class="color-swatch" data-underglow="#ff2bd6" style="--sw:#ff2bd6" aria-label="Magenta underglow"></button>
+              <button class="color-swatch" data-underglow="#3dff8b" style="--sw:#3dff8b" aria-label="Green underglow"></button>
+              <button class="color-swatch" data-underglow="#ffb02e" style="--sw:#ffb02e" aria-label="Amber underglow"></button>
+              <button class="color-swatch" data-underglow="#a86bff" style="--sw:#a86bff" aria-label="Violet underglow"></button>
+              <button class="color-swatch" data-underglow="#ff3b5c" style="--sw:#ff3b5c" aria-label="Red underglow"></button>
+              <button class="color-swatch" data-underglow="#ffffff" style="--sw:#ffffff" aria-label="White underglow"></button>
+              <button class="color-swatch" data-underglow="#ffd23b" style="--sw:#ffd23b" aria-label="Gold underglow"></button>
+            </div>
+            <h3 class="panel-heading">RIMS</h3>
+            <div class="color-grid" id="rim-options">
+              <button class="color-swatch" data-rim="#c8d8e8" style="--sw:#c8d8e8" aria-label="Silver rims"></button>
+              <button class="color-swatch" data-rim="#ffd23b" style="--sw:#ffd23b" aria-label="Gold rims"></button>
+              <button class="color-swatch" data-rim="#00e5ff" style="--sw:#00e5ff" aria-label="Cyan rims"></button>
+              <button class="color-swatch" data-rim="#ff2bd6" style="--sw:#ff2bd6" aria-label="Magenta rims"></button>
+              <button class="color-swatch" data-rim="#7dffb0" style="--sw:#7dffb0" aria-label="Mint rims"></button>
+              <button class="color-swatch" data-rim="#20242e" style="--sw:#20242e" aria-label="Black rims"></button>
+            </div>
+            <h3 class="panel-heading">HEADLIGHTS</h3>
+            <div class="color-grid" id="headlight-options">
+              <button class="color-swatch" data-headlight="#dafaff" style="--sw:#dafaff" aria-label="Ice headlights"></button>
+              <button class="color-swatch" data-headlight="#ffffff" style="--sw:#ffffff" aria-label="White headlights"></button>
+              <button class="color-swatch" data-headlight="#00e5ff" style="--sw:#00e5ff" aria-label="Cyan headlights"></button>
+              <button class="color-swatch" data-headlight="#ffd23b" style="--sw:#ffd23b" aria-label="Gold headlights"></button>
+              <button class="color-swatch" data-headlight="#a86bff" style="--sw:#a86bff" aria-label="Violet headlights"></button>
+            </div>
+            <h3 class="panel-heading">TAILLIGHTS</h3>
+            <div class="color-grid" id="taillight-options">
+              <button class="color-swatch" data-taillight="#ff2a5c" style="--sw:#ff2a5c" aria-label="Crimson taillights"></button>
+              <button class="color-swatch" data-taillight="#ff2bd6" style="--sw:#ff2bd6" aria-label="Magenta taillights"></button>
+              <button class="color-swatch" data-taillight="#ff7b2e" style="--sw:#ff7b2e" aria-label="Orange taillights"></button>
+              <button class="color-swatch" data-taillight="#00e5ff" style="--sw:#00e5ff" aria-label="Cyan taillights"></button>
+            </div>
+
+            <h3 class="panel-heading">PERFORMANCE UPGRADES</h3>
+            <div class="upgrade-list" id="upgrade-list">
+              <div class="upgrade-row">
+                <label for="upgrade-engine">ENGINE</label>
+                <input type="range" class="range-input upgrade-range" id="upgrade-engine" data-upgrade="engine" min="0" max="5" step="1" value="0" />
+                <span class="upgrade-val" data-upgrade-val="engine">LV 0</span>
+              </div>
+              <div class="upgrade-row">
+                <label for="upgrade-acceleration">ACCELERATION</label>
+                <input type="range" class="range-input upgrade-range" id="upgrade-acceleration" data-upgrade="acceleration" min="0" max="5" step="1" value="0" />
+                <span class="upgrade-val" data-upgrade-val="acceleration">LV 0</span>
+              </div>
+              <div class="upgrade-row">
+                <label for="upgrade-topSpeed">TOP SPEED</label>
+                <input type="range" class="range-input upgrade-range" id="upgrade-topSpeed" data-upgrade="topSpeed" min="0" max="5" step="1" value="0" />
+                <span class="upgrade-val" data-upgrade-val="topSpeed">LV 0</span>
+              </div>
+              <div class="upgrade-row">
+                <label for="upgrade-nitro">NITRO TANK</label>
+                <input type="range" class="range-input upgrade-range" id="upgrade-nitro" data-upgrade="nitro" min="0" max="5" step="1" value="0" />
+                <span class="upgrade-val" data-upgrade-val="nitro">LV 0</span>
+              </div>
+              <div class="upgrade-row">
+                <label for="upgrade-handling">HANDLING</label>
+                <input type="range" class="range-input upgrade-range" id="upgrade-handling" data-upgrade="handling" min="0" max="5" step="1" value="0" />
+                <span class="upgrade-val" data-upgrade-val="handling">LV 0</span>
+              </div>
+              <div class="upgrade-row">
+                <label for="upgrade-braking">BRAKING</label>
+                <input type="range" class="range-input upgrade-range" id="upgrade-braking" data-upgrade="braking" min="0" max="5" step="1" value="0" />
+                <span class="upgrade-val" data-upgrade-val="braking">LV 0</span>
+              </div>
+            </div>
             <div class="garage-stats-text" id="garage-stats-text"></div>
-            <p class="garage-note">Vehicle, paint, wheels and spoiler are saved to your profile and used in every race and on the leaderboard.</p>
+            <p class="garage-note">Vehicle, paint, finish, stripes, wheels, spoiler, tint, lights and upgrades are saved to your profile and used in every race and on the leaderboard.</p>
           </div>
         </div>
       </div>
@@ -645,6 +750,40 @@
               <option value="hood">Hood Cam</option>
               <option value="2d">2D Top-Down</option>
             </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Camera Zoom <span class="setting-inline-val" id="set-zoom-value">1.00x</span></div>
+              <div class="setting-desc">Zoom the active camera in or out (also + / - in a race).</div>
+            </div>
+            <input type="range" id="set-zoom" class="range-input" min="0.72" max="1.6" step="0.01" value="1" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">2D Camera Rotation</div>
+              <div class="setting-desc">Top-down 2D camera smoothly follows the car's heading.</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-rotate2d" />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Adaptive Quality</div>
+              <div class="setting-desc">Automatically drops one quality step if frame rate stays low.</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-adaptive" checked />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Fullscreen</div>
+              <div class="setting-desc">Use the browser's real Fullscreen API (also F in a race).</div>
+            </div>
+            <button class="btn-secondary btn-small" id="btn-fullscreen-settings" data-fullscreen-toggle aria-pressed="false">ENTER FULLSCREEN</button>
           </div>
           <div class="setting-row">
             <div class="setting-info">
@@ -829,12 +968,13 @@
         <h2 class="pause-title">PAUSED</h2>
         <div class="pause-actions">
           <button class="btn-primary" id="btn-resume">RESUME</button>
+          <button class="btn-secondary" id="btn-fullscreen-pause" data-fullscreen-toggle aria-pressed="false">TOGGLE FULLSCREEN</button>
           <button class="btn-secondary" id="btn-restart-race">RESTART RACE</button>
           <button class="btn-ghost btn-ghost-light" id="btn-quit-race">QUIT TO MENU</button>
         </div>
         <div class="pause-mode-note" id="pause-mode-note">Race paused — timer and car are frozen.</div>
         <div class="pause-hint">
-          <p><kbd>WASD</kbd> / Arrows drive · <kbd>SHIFT</kbd> Nitro · <kbd>SPACE</kbd> Handbrake · <kbd>C</kbd> Camera · <kbd>ESC</kbd> Resume</p>
+          <p><kbd>WASD</kbd> / Arrows drive · <kbd>SHIFT</kbd> Nitro · <kbd>SPACE</kbd> Handbrake · <kbd>C</kbd> Camera · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>F</kbd> Fullscreen · <kbd>ESC</kbd> Resume</p>
         </div>
       </div>
     </div>

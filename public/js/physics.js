@@ -21,7 +21,9 @@ export class VehiclePhysics {
   }
 
   setVehicle(vehicleId) {
-    this.vehicle = getVehicle(vehicleId);
+    this.vehicle = typeof vehicleId === 'object' && vehicleId
+      ? vehicleId
+      : getVehicle(vehicleId);
     return this.vehicle;
   }
 
@@ -55,7 +57,13 @@ export class VehiclePhysics {
    * @returns {object} events { wallHit, carHit, nitroStart, gearShift, driftScored }
    */
   update(p, dt, input, ctx = {}) {
-    const events = { wallHit: false, carHit: false, nitroStart: false, gearShift: false, driftScored: 0 };
+    const events = {
+      wallHit: false, wallImpact: 0, wallNormal: null,
+      carHit: false, carImpact: 0, carHitId: null, carNormal: null,
+      collisionX: 0, collisionZ: 0,
+      nitroStart: false, nitroEmpty: false, gearShift: false, driftScored: 0,
+      surface: 'road',
+    };
     dt = clamp(dt, 0.0001, 0.05);
     const v = this.vehicle;
     const track = ctx.track;
@@ -74,16 +82,29 @@ export class VehiclePhysics {
     const handbrake = !!input.brake;
     const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
+    // Timed gates tick down every step; without this a triggered cooldown would
+    // stay latched forever (e.g. nitro could never be used again after emptying).
+    ctx.nitroCooldown = Math.max(0, (ctx.nitroCooldown || 0) - dt);
+    if (ctx.wallHitCooldown > 0) ctx.wallHitCooldown = Math.max(0, ctx.wallHitCooldown - dt);
+    if (ctx.carHitCooldown > 0) ctx.carHitCooldown = Math.max(0, ctx.carHitCooldown - dt);
+
     // --- Nitro ---
     let nitroActive = false;
     const nitroCooldown = ctx.nitroCooldown || 0;
-    if (ctx.nitro > 2 && nitroCooldown <= 0 && throttle > 0 && speed > 5
-        && (input.nitro || ctx.forceNitro)) {
+    const canNitro = ctx.nitro > 2 && nitroCooldown <= 0 && throttle > 0 && speed > 5;
+    if (canNitro && (input.nitro || ctx.forceNitro)) {
       nitroActive = true;
       ctx.nitro = Math.max(0, ctx.nitro - (ctx.nitroDrainRate || v.nitroDrain) * dt);
-      if (ctx.nitro <= 0) ctx.nitroCooldown = 1.2;
+      if (ctx.nitro <= 0) {
+        ctx.nitro = 0;
+        ctx.nitroCooldown = 1.2;
+        nitroActive = false;
+      }
     } else if (!input.nitro) {
       ctx.nitro = Math.min(ctx.nitroMax || 100, ctx.nitro + (ctx.nitroRechargeRate || v.nitroRecharge) * dt);
+    } else if (!canNitro && throttle > 0 && speed > 5 && ctx.nitroCooldown <= 0 && ctx.nitro <= 2) {
+      // Held-with-empty-tank feedback; the tank stays blocked until recharged.
+      events.nitroEmpty = true;
     }
     if (nitroActive && !p.nitroActive) events.nitroStart = true;
     const effectiveMax = maxSpeed * (nitroActive ? (v.nitroBoost || 1.55) : 1);
@@ -173,8 +194,16 @@ export class VehiclePhysics {
         const rx = vx - 2 * outward * nx;
         const rz = vz - 2 * outward * nz;
         if (rx * rx + rz * rz > 0.001) p.heading = Math.atan2(rx, rz);
-        speed *= (1 - 0.32 * Math.min(1, outward));
-        if (outward > 0.25 && (ctx.wallHitCooldown || 0) <= 0) events.wallHit = true;
+        const impact = clamp(Math.abs(speed) * outward, 0, 90);
+        const slowdown = 0.26 + Math.min(0.32, impact / 55 * 0.32);
+        speed *= (1 - slowdown * Math.min(1, outward + 0.15));
+        if (outward > 0.2 && impact > 1.5 && (ctx.wallHitCooldown || 0) <= 0) {
+          events.wallHit = true;
+          events.wallImpact = clamp(0.2 + impact / 34, 0.2, 1.5);
+          events.wallNormal = { x: nx, z: nz };
+          events.collisionX = p.x - nx * 0.9;
+          events.collisionZ = p.z - nz * 0.9;
+        }
       }
       trackInfo = trackProgress ? trackProgress(p.x, p.z) : trackInfo;
     }
@@ -187,7 +216,8 @@ export class VehiclePhysics {
     // --- Collision with other cars (push apart + momentum exchange) ---
     const remoteCars = ctx.remoteCars;
     if (remoteCars && typeof remoteCars.values === 'function') {
-      for (const [, rp] of remoteCars) {
+      let bestHit = null;
+      for (const [rid, rp] of remoteCars) {
         const s = rp.state || rp.target;
         if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.z)) continue;
         const dx = p.x - s.x;
@@ -200,10 +230,28 @@ export class VehiclePhysics {
           p.x += nx * push;
           p.z += nz * push;
           const before = speed;
-          speed *= 0.85;
+          const relative = Math.abs(speed - (Number(s.speed) || 0));
+          speed *= 1 - Math.min(0.28, 0.1 + push * 0.12 + relative * 0.004);
           p.latVel += (nx * px + nz * pz) * 1.5;
-          if (Math.abs(before - speed) > 0.5) events.carHit = true;
+          const magnitude = Math.abs(before - speed) + push * 0.5;
+          if (!bestHit || magnitude > bestHit.magnitude) {
+            bestHit = {
+              id: rp.id || rid,
+              magnitude,
+              nx, nz,
+              x: s.x + dx / 2,
+              z: s.z + dz / 2,
+            };
+          }
         }
+      }
+      if (bestHit && (ctx.carHitCooldown || 0) <= 0) {
+        events.carHit = true;
+        events.carHitId = bestHit.id;
+        events.carImpact = clamp(0.2 + bestHit.magnitude * 0.09, 0.2, 1.5);
+        events.carNormal = { x: bestHit.nx, z: bestHit.nz };
+        events.collisionX = bestHit.x;
+        events.collisionZ = bestHit.z;
       }
     }
 
@@ -230,6 +278,8 @@ export class VehiclePhysics {
     p.nitroActive = nitroActive;
     p.progress = trackInfo.progress;
     p.offTrack = trackInfo.distanceToCenter > (halfWidth - 2.2);
+    p.surface = p.offTrack ? 'shoulder' : 'road';
+    events.surface = p.surface;
 
     // Gear & RPM for HUD
     const gearIndex = speed < -0.5 ? -1 : (Math.abs(speed) < 1 ? 0 : Math.min(6, 1 + Math.floor(Math.abs(speed) / 11)));

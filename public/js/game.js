@@ -1,11 +1,15 @@
 import * as THREE from '/vendor/three.module.js';
 import {
-  TRACK, getTrackProgress, getPointAtProgress, buildTrackGroup, disposeWorld,
+  TRACK, getTrackProgress, getPointAtProgress as _trackPointAtProgress, buildTrackGroup, disposeWorld,
 } from './track.js';
-import { createCarMesh, updateCarWheels, disposeCarMesh } from './car.js';
+import { createCarMesh, updateCarWheels, disposeCarMesh, setCarBrakeLights } from './car.js';
 import { profile, settings, localStats, saveLocalStats, clamp, lerp, formatTime } from './state.js';
-import { startEngine, stopEngine, updateEngine, sfxNitro, sfxCollision, sfxCheckpoint, sfxLap, sfxFinish, sfxGo, sfxCountdown, sfxGear } from './audio.js';
-import { GRAPHICS_PRESETS, DRIFT_DURATION_MS, getVehicle, getEnvironment, CAMERA_MODES } from './config.js';
+import { startEngine, stopEngine, updateEngine, updateRoad, sfxNitro, sfxEmpty, sfxPickup, sfxCollision, sfxCheckpoint, sfxLap, sfxFinish, sfxGo, sfxCountdown, sfxGear } from './audio.js';
+import {
+  GRAPHICS_PRESETS, DRIFT_DURATION_MS, getVehicle, getEnvironment, CAMERA_MODES,
+  getUpgradedVehicle, getProfileAppearance, normalizeAppearance, normalizeUpgrades,
+  PICKUPS, PICKUP_RESPAWN_MS, PICKUP_RADIUS,
+} from './config.js';
 import { VehiclePhysics } from './physics.js';
 import { CameraRig, CAMERA_LABELS } from './camera.js';
 import { EffectsManager } from './effects.js';
@@ -23,7 +27,7 @@ export { CAMERA_MODES, CAMERA_LABELS };
  * modules (physics, camera, lap, environments, effects, ai).
  */
 export class Game {
-  constructor({ canvas, minimap, onRaceFinished, onHudUpdate, onCountdown, onRaceMessage, onSoloSubmitted, network }) {
+  constructor({ canvas, minimap, onRaceFinished, onHudUpdate, onCountdown, onRaceMessage, onSoloSubmitted, onQualityChange, network }) {
     this.canvas = canvas;
     this.minimap = minimap;
     this.onRaceFinished = onRaceFinished;
@@ -31,6 +35,7 @@ export class Game {
     this.onCountdown = onCountdown;
     this.onRaceMessage = onRaceMessage;
     this.onSoloSubmitted = onSoloSubmitted;
+    this.onQualityChange = onQualityChange;
     this.network = network;
 
     this.renderer = null;
@@ -71,6 +76,7 @@ export class Game {
     this.nitroCooldown = 0;
 
     this.physics = new VehiclePhysics(profile.vehicleId || 'apex');
+    this.vehicle = null;
     this.effects = null;
     this.environmentId = settings.environment || 'neon_city';
     this.weather = settings.weather || 'auto';
@@ -81,7 +87,19 @@ export class Game {
     this.driftCombo = 1;
     this.driftEndAt = null;
 
+    // Nitro pickup pads (local authority in solo, server authority online).
+    this.pickups = new Map();
+    this._pickupResources = [];
+    this._pickupViewDistance = 320;
+    this._pickupRequestAt = new Map();
+
+    // Local visual FX throttles / timers.
+    this._lastEmptySfxAt = 0;
+    this._carHitCooldown = 0;
+    this._perf = { acc: 0, frames: 0, slowWindows: 0, startedAt: 0 };
+
     this.lastHudUpdate = 0;
+    this.lastMiniMapUpdate = 0;
     this.lastNetworkSend = 0;
     this.lastStandings = [];
     this.localFinishSent = false;
@@ -121,7 +139,9 @@ export class Game {
     this.effects = new EffectsManager(this.scene, this.quality);
     this.effects.attachNitro(this.playerCar);
     this.effects.setWeather(this.effectiveWeather(), env.wetness);
+    this.setupPickups();
     this._syncEnvironmentLighting();
+    this._perf.startedAt = performance.now();
 
     window.addEventListener('resize', this._resize);
     this.applyQuality(this.quality);
@@ -157,7 +177,16 @@ export class Game {
     this.renderer.shadowMap.enabled = preset.shadows;
     if (this.sun) {
       this.sun.castShadow = preset.shadows;
-      if (this.sun.shadow && this.sun.shadow.mapSize) this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      if (this.sun.shadow && this.sun.shadow.mapSize
+          && (this.sun.shadow.mapSize.x !== preset.shadowMapSize || this.sun.shadow.mapSize.y !== preset.shadowMapSize)) {
+        this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+        // Shadow-map resolution is baked when the map is created; drop it so
+        // the next frame rebuilds at the new size.
+        if (this.sun.shadow.map) {
+          this.sun.shadow.map.dispose();
+          this.sun.shadow.map = null;
+        }
+      }
     }
     if (this.scene && this.scene.fog) this.scene.fog.far = preset.fogFar;
     if (this.effects) this.effects.setQuality(quality);
@@ -208,7 +237,23 @@ export class Game {
     const tod = this.timeOfDay != null ? this.timeOfDay : (env.dayNight ? (env.id === 'tech_highway' ? 0.76 : (env.id === 'mountain_tech' ? 0.27 : 0.04)) : 0);
     const stars = this.trackGroup ? this.trackGroup.children.find((c) => c.type === 'Points' && c.name !== 'motes') : null;
     this.worldLights.stars = stars;
+    this._syncEnvironmentLightingAt(tod);
+  }
+
+  _syncEnvironmentLightingAt(tod) {
+    if (!this.scene) return;
+    const env = getEnvironment(this.environmentId);
     applyTimeOfDay(this.scene, this.worldLights, env, tod);
+    // Keep the sun's shadow camera centred on the car so the shadow map budget
+    // is spent on nearby scenery instead of the whole 500 m circuit.
+    if (this.sun && this.player) {
+      const target = this.sun.target;
+      if (!target.parent) this.scene.add(target);
+      target.position.set(this.player.x, 0, this.player.z);
+      target.updateMatrixWorld();
+      this.sun.position.x += this.player.x;
+      this.sun.position.z += this.player.z;
+    }
   }
 
   setupLights() {
@@ -249,23 +294,32 @@ export class Game {
       }
       disposeCarMesh(this.playerCar);
     }
-    const veh = getVehicle(profile.vehicleId || 'apex');
-    this.physics.setVehicle(veh.id);
+    const veh = getUpgradedVehicle(profile.vehicleId || 'apex', profile.upgrades);
+    this.vehicle = veh;
+    this.physics.setVehicle(veh);
+    const appearance = getProfileAppearance(profile);
+    this.nitroMax = veh.nitroMax || 100;
     this.nitroDrainRate = veh.nitroDrain;
     this.nitroRechargeRate = veh.nitroRecharge;
-    this.playerCar = createCarMesh(profile.carColor || veh.defaultColor, profile.name, {
+    this.playerCar = createCarMesh(appearance.color, profile.name, {
       vehicleId: veh.id,
-      wheelStyle: profile.wheelStyle || 'spoke',
-      spoilerStyle: profile.spoilerStyle || 'wing',
+      ...appearance,
+      upgradeLevels: veh.upgradeLevels,
     });
-    this.scene.add(this.playerCar);
+    if (this.scene) this.scene.add(this.playerCar);
     if (this.effects) this.effects.attachNitro(this.playerCar);
     this.resetPlayerState();
   }
 
   resetPlayerState() {
     const start = this.getSpawnPoint(0);
-    const veh = getVehicle(profile.vehicleId || 'apex');
+    const veh = getUpgradedVehicle(profile.vehicleId || 'apex', profile.upgrades);
+    this.vehicle = veh;
+    this.physics.setVehicle(veh);
+    const appearance = getProfileAppearance(profile);
+    this.nitroMax = veh.nitroMax || 100;
+    this.nitroDrainRate = veh.nitroDrain;
+    this.nitroRechargeRate = veh.nitroRecharge;
     this.player = {
       id: this.network?.playerId || 'local',
       name: profile.name || 'Racer',
@@ -285,7 +339,7 @@ export class Game {
       lapStartMs: null,
       progress: 0,
       position: 1,
-      carColor: profile.carColor || veh.defaultColor,
+      carColor: appearance.color,
       carId: veh.id,
       totalLaps: this.totalLaps,
       ...VehiclePhysics.initialDynamicState(),
@@ -362,7 +416,7 @@ export class Game {
     this.raceStarted = true;
     this.raceActive = true;
     this.countdownValue = 0;
-    startEngine();
+    startEngine(this.player?.carId || profile.vehicleId || 'apex');
     sfxGo();
     this.onCountdown && this.onCountdown({ value: 0, go: true });
   }
@@ -386,8 +440,11 @@ export class Game {
     this._raceResultsHandled = false;
     this._nitroSoundActive = false;
     this._wallHitCooldown = 0;
+    this._carHitCooldown = 0;
+    this._prevProgress = null;
     this._lookAtCurrent = null;
     this.cameraTransition = { active: false, from: null, toMode: null, t: 0, duration: 0.8 };
+    this.resetPickups();
     this.clock.getDelta(); // reset delta
   }
 
@@ -415,7 +472,7 @@ export class Game {
         this.player.lapStartMs = this.raceStartAt;
         for (const ai of this.aiRacers) ai.state.lapStartMs = this.raceStartAt;
         if (this.mode === 'drift') this.driftEndAt = this.raceStartAt + DRIFT_DURATION_MS;
-        startEngine();
+        startEngine(profile.vehicleId || 'apex');
         sfxGo();
         this.onCountdown && this.onCountdown({ value: 0, go: true });
       }
@@ -442,9 +499,43 @@ export class Game {
       const dt = Math.min(0.05, this.clock.getDelta());
       this.update(dt);
       this.render();
+      this._samplePerformance(dt);
       this._raf = requestAnimationFrame(loop);
     };
     this._raf = requestAnimationFrame(loop);
+  }
+
+  /**
+   * Adaptive quality: if average frame rate stays under 42 FPS for two
+   * consecutive 2.5 s windows, drop one graphics preset (never below low).
+   * Only active when settings.adaptiveQuality is on and never upgrades, so
+   * weak devices settle at a stable setting.
+   */
+  _samplePerformance(dt) {
+    if (!this.renderer || !(dt > 0)) return;
+    const perf = this._perf || (this._perf = { acc: 0, frames: 0, slowWindows: 0, startedAt: 0 });
+    if (performance.now() - perf.startedAt < 4000) return;
+    perf.acc += dt;
+    perf.frames += 1;
+    if (perf.acc < 2.5) return;
+    const fps = perf.frames / perf.acc;
+    perf.acc = 0;
+    perf.frames = 0;
+    if (settings.adaptiveQuality === false) { perf.slowWindows = 0; return; }
+    const order = ['low', 'medium', 'high', 'ultra'];
+    const idx = order.indexOf(this.quality);
+    if (fps < 42 && idx > 0) {
+      perf.slowWindows += 1;
+      if (perf.slowWindows >= 2) {
+        perf.slowWindows = 0;
+        const next = order[idx - 1];
+        this.applyQuality(next);
+        this.onQualityChange && this.onQualityChange(next, fps);
+        perf.startedAt = performance.now();
+      }
+    } else {
+      perf.slowWindows = 0;
+    }
   }
 
   resize() {
@@ -482,6 +573,23 @@ export class Game {
     this.cameraRig.update(dt);
   }
 
+  setCameraZoom(value) {
+    return this.cameraRig.setZoom(value);
+  }
+
+  adjustCameraZoom(delta) {
+    return this.cameraRig.adjustZoom(delta);
+  }
+
+  getCameraZoom() {
+    return this.cameraRig.getZoom();
+  }
+
+  setCameraRotate2d(value) {
+    this.cameraRotate2d = !!value;
+    return this.cameraRotate2d;
+  }
+
   // ----- Input -----
   setInput(key, value) {
     if (key in this.input) this.input[key] = value;
@@ -501,12 +609,17 @@ export class Game {
     }
     const canDrive = this.raceStarted && !this.player.finished;
     this.updateCarPhysics(dt, canDrive);
+    this.updatePickups(dt, canDrive);
     this.updateAIRacers(dt);
     this.updateRemotePlayers(dt);
     this.updateEffects(dt);
     this.updateDayNightCycle(dt);
     this.updateCamera(dt);
-    this.updateMiniMap();
+    const now = performance.now();
+    if (now - (this.lastMiniMapUpdate || 0) >= 100) {
+      this.lastMiniMapUpdate = now;
+      this.updateMiniMap();
+    }
     this.emitHud();
     this.maybeSendNetwork();
 
@@ -518,22 +631,43 @@ export class Game {
 
   updateCarPhysics(dt, canDrive) {
     const p = this.player;
+    const veh = this.vehicle || getUpgradedVehicle(p.carId || profile.vehicleId || 'apex', profile.upgrades);
     const input = canDrive ? this.input : { up: false, down: false, left: false, right: false, brake: false, nitro: false };
-    const nitroResource = { nitro: this.nitro, nitroCooldown: this.nitroCooldown, nitroMax: this.nitroMax };
+    const nitroResource = {
+      nitro: this.nitro,
+      nitroCooldown: this.nitroCooldown,
+      nitroMax: this.nitroMax,
+      nitroDrainRate: this.nitroDrainRate || veh.nitroDrain,
+      nitroRechargeRate: this.nitroRechargeRate || veh.nitroRecharge,
+    };
     const events = this.physics.update(p, dt, input, Object.assign(nitroResource, {
       track: TRACK,
       trackProgress: getTrackProgress,
       remoteCars: this.remotePlayers,
       wallHitCooldown: this._wallHitCooldown,
+      carHitCooldown: this._carHitCooldown || 0,
     }));
     this.nitro = nitroResource.nitro;
     this.nitroCooldown = nitroResource.nitroCooldown;
+    this._wallHitCooldown = nitroResource.wallHitCooldown || 0;
+    this._carHitCooldown = nitroResource.carHitCooldown || 0;
+
     if (events.wallHit) {
       this._wallHitCooldown = 0.25;
-      if (settings.sound) sfxCollision();
+      this._handleCollision(events.wallImpact, 'wall', events.wallNormal, events.collisionX, events.collisionZ);
     }
-    if (events.carHit && settings.sound) sfxCollision();
+    if (events.carHit) {
+      this._carHitCooldown = 0.3;
+      this._handleCollision(events.carImpact, 'car', events.carNormal, events.collisionX, events.collisionZ);
+    }
     if (events.nitroStart && settings.sound) sfxNitro();
+    if (events.nitroEmpty && settings.sound) {
+      const now = performance.now();
+      if (now - this._lastEmptySfxAt > 900) {
+        this._lastEmptySfxAt = now;
+        sfxEmpty();
+      }
+    }
     if (events.gearShift && settings.sound) sfxGear();
     this.driftScore = p.driftScore || 0;
     this.driftCombo = p.driftCombo || 1;
@@ -544,16 +678,29 @@ export class Game {
     this.playerCar.rotation.x = p.suspensionPitch || 0;
     this.playerCar.rotation.z = p.bodyRoll || 0;
     updateCarWheels(this.playerCar, p.speed, p.steerAngle, dt);
+    setCarBrakeLights(this.playerCar, !!(input.brake || input.down));
 
     if (this.raceStarted && !p.finished) {
       this.updateLapProgress(p.progress);
     }
-    updateEngine(
-      clamp(Math.abs(p.speed) / getVehicle(p.carId).topSpeed, 0, 1),
-      !!input.up,
-      p.driftActive ? clamp(Math.abs(p.driftAngle || 0) * 1.6, 0, 1) : 0,
-      !!p.nitroActive
-    );
+    const topSpeed = Math.max(1, veh.topSpeed || 62);
+    const speedRatio = clamp(Math.abs(p.speed) / topSpeed, 0, 1);
+    const driftAmount = p.driftActive ? clamp(Math.abs(p.driftAngle || 0) * 1.6, 0, 1) : 0;
+    updateEngine(speedRatio, !!input.up, driftAmount, !!p.nitroActive, p.carId);
+    updateRoad(speedRatio, p.surface || (p.offTrack ? 'shoulder' : 'road'), !!input.up);
+  }
+
+  _handleCollision(strength, kind = 'wall', normal = null, cx = null, cz = null) {
+    const s = clamp(Number(strength) || 0.5, 0.2, 1.5);
+    const p = this.player;
+    if (!p) return;
+    const x = Number.isFinite(cx) ? cx : p.x;
+    const z = Number.isFinite(cz) ? cz : p.z;
+    if (settings.sound) sfxCollision(s, kind);
+    if (this.effects) this.effects.emitCollision(x, z, s, normal);
+    if (this.cameraRig && typeof this.cameraRig.addShake === 'function') {
+      this.cameraRig.addShake(s * (kind === 'car' ? 0.38 : 0.3));
+    }
   }
 
   updateAIRacers(dt) {
@@ -577,12 +724,17 @@ export class Game {
   updateEffects(dt) {
     if (!this.effects || !this.player) return;
     const p = this.player;
-    const veh = getVehicle(p.carId);
+    const veh = this.vehicle || getVehicle(p.carId);
+    const appearance = getProfileAppearance(profile);
     this.effects.update(dt, {
       x: p.x, z: p.z, heading: p.heading, speed: p.speed,
       nitroActive: p.nitroActive,
       drifting: p.driftActive,
-      speedRatio: clamp(Math.abs(p.speed) / veh.topSpeed, 0, 1),
+      speedRatio: clamp(Math.abs(p.speed) / Math.max(1, veh.topSpeed || 62), 0, 1),
+      surface: p.surface || (p.offTrack ? 'shoulder' : 'road'),
+      braking: !!(this.input.brake || this.input.down),
+      topSpeed: veh.topSpeed || 62,
+      nitroColor: parseInt(appearance.underglowColor.slice(1), 16),
     });
     if (this.worldLights.neonLight) {
       this.worldLights.neonLight.position.set(p.x, Math.max(4, 5 + Math.sin(this._dayNightClock * 2) * 0.5), p.z);
@@ -596,11 +748,6 @@ export class Game {
     // Slow cinematic cycle (~10 minutes per full day) when weather is auto.
     const tod = (((this._dayNightClock / 600) + (env.id === 'tech_highway' ? 0.76 : 0.04)) % 1);
     this._syncEnvironmentLightingAt(tod);
-  }
-
-  _syncEnvironmentLightingAt(tod) {
-    if (!this.scene) return;
-    applyTimeOfDay(this.scene, this.worldLights, getEnvironment(this.environmentId), tod);
   }
 
   updateLapProgress(newProgress) {
@@ -755,29 +902,240 @@ export class Game {
     }
   }
 
+  // ----- Nitro pickup pads -----
+  _pickupWorldPosition(def) {
+    const pt = _trackPointAtProgress((def.fraction || 0) * TRACK.totalLength);
+    const hx = Math.sin(pt.heading);
+    const hz = Math.cos(pt.heading);
+    return { x: pt.x - hz * (def.side || 0), z: pt.z + hx * (def.side || 0) };
+  }
+
+  setupPickups() {
+    this.disposePickupVisuals();
+    if (!this.scene || !TRACK || !Array.isArray(PICKUPS)) return;
+    for (const def of PICKUPS) {
+      const pos = this._pickupWorldPosition(def);
+      const x = pos.x;
+      const z = pos.z;
+      const group = new THREE.Group();
+      group.position.set(x, 1.35, z);
+
+      const ringGeo = new THREE.TorusGeometry(1.15, 0.12, 8, 24);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x00e5ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2;
+      const coreGeo = new THREE.OctahedronGeometry(0.48, 0);
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0x8ff7ff, emissive: 0x00d8ff, emissiveIntensity: 1.5, roughness: 0.2, metalness: 0.4,
+      });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      const beamGeo = new THREE.CylinderGeometry(0.14, 0.5, 9, 8, 1, true);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0x00e5ff, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 3.8;
+      group.add(ring, core, beam);
+      this.scene.add(group);
+      this._pickupResources.push(ringGeo, ringMat, coreGeo, coreMat, beamGeo, beamMat);
+      this.pickups.set(def.id, {
+        id: def.id, x, z, mesh: group, ring, core, beam,
+        phase: def.id * 1.7, availableAt: 0, lastGrantAt: 0,
+        radius: def.radius || PICKUP_RADIUS,
+        respawnMs: def.respawnMs || PICKUP_RESPAWN_MS,
+        nitroGain: def.nitroGain || 30,
+      });
+    }
+  }
+
+  disposePickupVisuals() {
+    for (const pk of this.pickups.values()) {
+      if (pk.mesh) {
+        if (pk.mesh.parent) pk.mesh.parent.remove(pk.mesh);
+        pk.mesh = null;
+      }
+    }
+    for (const res of this._pickupResources) {
+      try { if (res && typeof res.dispose === 'function') res.dispose(); } catch { /* ignore */ }
+    }
+    this._pickupResources = [];
+    this.pickups.clear();
+    this._pickupRequestAt.clear();
+  }
+
+  resetPickups() {
+    for (const pk of this.pickups.values()) {
+      pk.availableAt = 0;
+      pk.lastGrantAt = 0;
+      if (pk.mesh) pk.mesh.visible = true;
+    }
+    this._pickupRequestAt.clear();
+  }
+
+  /** Apply an authoritative/room pickup snapshot (respawnInMs preferred over absolute clocks). */
+  syncPickupStates(list) {
+    if (!Array.isArray(list)) return;
+    const now = Date.now();
+    for (const item of list) {
+      if (!item) continue;
+      const pk = this.pickups.get(Number(item.id));
+      if (!pk) continue;
+      if (Number.isFinite(Number(item.x))) pk.x = Number(item.x);
+      if (Number.isFinite(Number(item.z))) pk.z = Number(item.z);
+      if (pk.mesh && (Number.isFinite(Number(item.x)) || Number.isFinite(Number(item.z)))) {
+        pk.mesh.position.x = pk.x;
+        pk.mesh.position.z = pk.z;
+      }
+      if (item.respawnInMs != null && Number.isFinite(Number(item.respawnInMs))) {
+        pk.availableAt = now + Math.max(0, Number(item.respawnInMs));
+      } else if (item.availableAt != null && Number.isFinite(Number(item.availableAt))) {
+        pk.availableAt = Number(item.availableAt) > 0 ? Math.min(Number(item.availableAt), now + 600000) : 0;
+      } else {
+        pk.availableAt = 0;
+      }
+    }
+  }
+
+  /**
+   * Apply a pickup claim (solo local claim or server pickup:collected event).
+   * Grants nitro only to the collector and at most once per claim window so a
+   * broadcast + ack pair cannot double-charge the tank.
+   */
+  applyPickupCollected(data) {
+    if (!data) return;
+    const pk = this.pickups.get(Number(data.id));
+    const now = Date.now();
+    let respawn = Number(data.respawnInMs);
+    if (!Number.isFinite(respawn)) {
+      respawn = Number.isFinite(Number(data.until)) ? Number(data.until) - now : PICKUP_RESPAWN_MS;
+    }
+    respawn = Math.max(0, Math.min(600000, Number.isFinite(respawn) ? respawn : PICKUP_RESPAWN_MS));
+    if (pk) pk.availableAt = now + respawn;
+
+    const collectorId = data.playerId;
+    const localIds = [this.network?.playerId, this.player?.id, 'local'].filter((v) => v != null).map(String);
+    const mine = collectorId != null && localIds.includes(String(collectorId));
+    if (this.effects && pk) {
+      this.effects.emitPickup(pk.x, 1.2, pk.z, mine ? 0x00e5ff : 0x4fd8ff);
+    }
+    if (!mine) return;
+    if (pk && now - (pk.lastGrantAt || 0) < 200) return;
+    if (pk) pk.lastGrantAt = now;
+    const gain = Math.max(0, Number(data.nitroGain) || (pk && pk.nitroGain) || 30);
+    if (this.player) this.nitro = Math.min(this.nitroMax, this.nitro + gain);
+    if (settings.sound) sfxPickup();
+    if (this.cameraRig && typeof this.cameraRig.addShake === 'function') this.cameraRig.addShake(0.06);
+    this.onRaceMessage && this.onRaceMessage(`NITRO +${Math.round(gain)}`, 900);
+  }
+
+  _collectPickupSolo(pk, now) {
+    const respawn = pk.respawnMs || PICKUP_RESPAWN_MS;
+    pk.availableAt = now + respawn;
+    this.applyPickupCollected({
+      id: pk.id,
+      playerId: this.player?.id || 'local',
+      respawnInMs: respawn,
+      nitroGain: pk.nitroGain || 30,
+    });
+  }
+
+  _requestPickup(pk, now) {
+    const last = this._pickupRequestAt.get(pk.id) || 0;
+    if (now - last < 350 || !this.network || typeof this.network.collectPickup !== 'function') return;
+    this._pickupRequestAt.set(pk.id, now);
+    Promise.resolve(this.network.collectPickup(pk.id)).then((res) => {
+      if (res && res.ok) {
+        // Duplicate-safe: server usually delivered pickup:collected first.
+        this.applyPickupCollected({
+          id: res.id != null ? res.id : pk.id,
+          playerId: res.playerId,
+          respawnInMs: res.respawnInMs != null ? res.respawnInMs : PICKUP_RESPAWN_MS,
+          nitroGain: res.nitroGain,
+        });
+      } else if (res && res.availableInMs != null) {
+        pk.availableAt = Date.now() + Math.max(0, Number(res.availableInMs) || 0);
+      }
+    }).catch(() => {});
+  }
+
+  updatePickups(dt, canDrive) {
+    if (!this.pickups.size) return;
+    const now = Date.now();
+    const p = this.player;
+    for (const pk of this.pickups.values()) {
+      const available = now >= (pk.availableAt || 0);
+      if (pk.mesh) {
+        pk.mesh.visible = available;
+        if (available) {
+          pk.mesh.position.y = 1.35 + Math.sin(now * 0.003 + pk.phase) * 0.22;
+          if (pk.ring) pk.ring.rotation.z = now * 0.0016 + pk.phase;
+          if (pk.core) pk.core.rotation.y = now * 0.0024 + pk.phase;
+        }
+      }
+      if (!available || !canDrive || !this.raceStarted || !p) continue;
+      const radius = pk.radius || PICKUP_RADIUS;
+      const dx = p.x - pk.x;
+      const dz = p.z - pk.z;
+      if (dx * dx + dz * dz > radius * radius) continue;
+      if (this.mode === 'multiplayer') {
+        if (this.network?.isConnected?.()) this._requestPickup(pk, now);
+      } else {
+        this._collectPickupSolo(pk, now);
+      }
+    }
+  }
+
   // ----- Remote players (multiplayer) -----
+  _remoteAppearance(state) {
+    const nested = state && state.appearance && typeof state.appearance === 'object' ? state.appearance : {};
+    return normalizeAppearance({
+      ...nested,
+      color: state.carColor || nested.color,
+    }, state.carColor || nested.color || '#2b8cff');
+  }
+
+  _createRemoteMesh(state, appearance, upgrades) {
+    const mesh = createCarMesh(appearance.color, state.name || 'Racer', {
+      vehicleId: state.carId || 'apex',
+      ...appearance,
+      upgradeLevels: upgrades,
+    });
+    if (this.scene) this.scene.add(mesh);
+    return mesh;
+  }
+
   upsertRemotePlayer(state) {
     if (!state || !state.id) return;
     if (state.id === (this.network?.playerId)) return;
+    const appearance = this._remoteAppearance(state);
+    const upgrades = normalizeUpgrades(state.upgrades);
+    const key = JSON.stringify({ carId: state.carId || 'apex', appearance, upgrades });
     let rp = this.remotePlayers.get(state.id);
     if (!rp) {
-      const mesh = createCarMesh(state.carColor || '#2b8cff', state.name || 'Racer', { vehicleId: state.carId });
-      this.scene.add(mesh);
+      const mesh = this._createRemoteMesh(state, appearance, upgrades);
       rp = {
         id: state.id,
         mesh,
+        key,
         target: { x: state.x, z: state.z, heading: state.heading, speed: state.speed || 0 },
-        state: { ...state },
+        state: { ...state, appearance, upgrades, carColor: appearance.color },
         lastSeen: Date.now(),
       };
       this.remotePlayers.set(state.id, rp);
+    } else if (rp.key !== key) {
+      disposeCarMesh(rp.mesh);
+      rp.mesh = this._createRemoteMesh(state, appearance, upgrades);
+      rp.key = key;
+      rp.mesh.position.set(rp.state.x || 0, 0, rp.state.z || 0);
     }
     rp.target.x = state.x;
     rp.target.z = state.z;
     rp.target.heading = state.heading;
     rp.target.speed = state.speed || 0;
     rp.target.nitroActive = !!state.nitroActive;
-    rp.state = { ...rp.state, ...state };
+    rp.state = { ...rp.state, ...state, appearance, upgrades, carColor: appearance.color };
     rp.lastSeen = Date.now();
     if (state.name) rp.state.name = state.name;
   }
@@ -1006,6 +1364,7 @@ export class Game {
       lastLapMs: p.lastLapMs,
       nitro: this.nitro,
       nitroMax: this.nitroMax,
+      nitroActive: !!p.nitroActive,
       mode: this.mode,
       roomCode: this.roomCode,
       standings,
@@ -1109,9 +1468,15 @@ export class Game {
     window.removeEventListener('resize', this._resize);
     this.clearRemotePlayers();
     this.clearAIRacers();
+    this.disposePickupVisuals();
     if (this.effects) this.effects.dispose();
     if (this.playerCar) disposeCarMesh(this.playerCar);
     if (this.trackGroup) { this.scene?.remove(this.trackGroup); disposeWorld(this.trackGroup); }
     if (this.renderer) this.renderer.dispose();
+    this.playerCar = null;
+    this.trackGroup = null;
+    this.camera = null;
+    this.scene = null;
+    this.renderer = null;
   }
 }

@@ -3,8 +3,10 @@ import { GRAPHICS_PRESETS } from './config.js';
 
 /**
  * Particle and atmospheric effects: rain, wet spray, speed streaks, nitro
- * flames, drift sparks and ambient neon motes. All densities scale with the
- * active graphics preset, and every GPU resource is tracked for disposal.
+ * flames + trails, drift sparks, tire smoke, shoulder dust, collision bursts
+ * and pickup sparkles. All densities scale with the active graphics preset,
+ * every pool uses a single BufferGeometry/Points draw call and every GPU
+ * resource is tracked for disposal.
  */
 export class EffectsManager {
   constructor(scene, quality = 'high') {
@@ -28,6 +30,10 @@ export class EffectsManager {
     this.motes = null;
     this.motePositions = null;
     this.moteCount = 0;
+    this.pools = {};
+    this._smokeAcc = 0;
+    this._dustAcc = 0;
+    this._trailAcc = 0;
     this._t = 0;
     this._init();
   }
@@ -38,13 +44,13 @@ export class EffectsManager {
   }
 
   _init() {
-    const scale = (GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high).particleScale;
+    const preset = GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high;
+    const scale = preset.particleScale;
 
     // --- Rain (world-space line segments that follow the player) ---
     this.rainDrops = Math.max(0, Math.round(260 * scale));
     const rainGeo = this._track(new THREE.BufferGeometry());
     this.rainPositions = new Float32Array(this.rainDrops * 6);
-    // Seed randomly around origin; update() re-centres on the player.
     for (let i = 0; i < this.rainDrops; i++) {
       const x = (Math.random() - 0.5) * 90;
       const y = Math.random() * 45;
@@ -68,7 +74,7 @@ export class EffectsManager {
     this.speedPositions = new Float32Array(this.speedCount * 6);
     for (let i = 0; i < this.speedCount; i++) {
       const o = i * 6;
-      const angle = (i / this.speedCount) * Math.PI * 2 + Math.random() * 0.2;
+      const angle = (i / Math.max(1, this.speedCount)) * Math.PI * 2 + Math.random() * 0.2;
       const radius = 6 + Math.random() * 12;
       const x = Math.cos(angle) * radius;
       const y = 1 + Math.random() * 6;
@@ -89,6 +95,8 @@ export class EffectsManager {
     this.sparkCount = Math.max(0, Math.round(120 * scale));
     const sparkGeo = this._track(new THREE.BufferGeometry());
     this.sparkPositions = new Float32Array(this.sparkCount * 3);
+    this.sparkVelocities = [];
+    this.sparkLife = [];
     for (let i = 0; i < this.sparkCount; i++) {
       this.sparkPositions[i * 3 + 1] = -999;
       this.sparkVelocities.push({ x: 0, y: 0, z: 0 });
@@ -103,6 +111,17 @@ export class EffectsManager {
     this.sparks.frustumCulled = false;
     this.scene.add(this.sparks);
     this._sparkCursor = 0;
+
+    // --- Pooled particle systems (one draw call each) ---
+    const mk = (count, size, color, opacity, additive, gravity, drag) => this._createPool(
+      Math.max(8, Math.round(count * Math.max(0.35, scale))),
+      { size, color, opacity, additive, gravity, drag }
+    );
+    this.pools.smoke = mk(90, 2.4, 0xaebccf, 0.32, false, -0.9, 0.985);
+    this.pools.dust = mk(80, 2.0, 0xb79a70, 0.38, false, 1.6, 0.975);
+    this.pools.trail = mk(80, 0.95, 0x32dcff, 0.78, true, -0.3, 0.965);
+    this.pools.impact = mk(70, 0.7, 0xffb347, 0.95, true, 9.5, 0.975);
+    this.pools.pickup = mk(32, 0.85, 0x3dffc8, 0.95, true, -0.6, 0.955);
 
     // --- Ambient neon motes ---
     this.moteCount = Math.max(0, Math.round(90 * scale));
@@ -124,24 +143,95 @@ export class EffectsManager {
 
     // --- Nitro exhaust flames (attached to player car mesh) ---
     const flameGroup = new THREE.Group();
-    const flameGeo = this._track(new THREE.ConeGeometry(0.22, 1.3, 8));
+    const flameGeo = this._track(new THREE.ConeGeometry(0.24, 1.5, 8));
     const flameMat = this._track(new THREE.MeshBasicMaterial({
       color: 0x00e5ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    const innerMat = this._track(new THREE.MeshBasicMaterial({
+      color: 0xd6fbff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     for (const sx of [-0.55, 0.55]) {
       const flame = new THREE.Mesh(flameGeo, flameMat);
       flame.rotation.x = Math.PI / 2; // point backwards (-Z)
-      flame.position.set(sx, 0.5, -2.45);
+      flame.position.set(sx, 0.5, -2.55);
       flameGroup.add(flame);
+      const core = new THREE.Mesh(flameGeo, innerMat);
+      core.rotation.x = Math.PI / 2;
+      core.scale.set(0.45, 0.62, 0.45);
+      core.position.set(sx, 0.5, -2.42);
+      flameGroup.add(core);
     }
     flameGroup.visible = false;
     this.nitroGroup = flameGroup;
+  }
+
+  _createPool(count, { size, color, opacity, additive, gravity, drag }) {
+    const geo = this._track(new THREE.BufferGeometry());
+    const positions = new Float32Array(count * 3);
+    const velocities = [];
+    const life = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3 + 1] = -999;
+      velocities.push({ x: 0, y: 0, z: 0 });
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = this._track(new THREE.PointsMaterial({
+      color, size, transparent: true, opacity,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false, sizeAttenuation: true,
+    }));
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    this.scene.add(points);
+    return { points, positions, velocities, life, count, cursor: 0, gravity, drag, dirty: false };
+  }
+
+  _emit(pool, x, y, z, vx, vy, vz, life) {
+    if (!pool || pool.count <= 0) return;
+    const i = pool.cursor;
+    pool.cursor = (pool.cursor + 1) % pool.count;
+    const o = i * 3;
+    pool.positions[o] = x; pool.positions[o + 1] = y; pool.positions[o + 2] = z;
+    const v = pool.velocities[i];
+    v.x = vx; v.y = vy; v.z = vz;
+    pool.life[i] = life;
+    pool.dirty = true;
+  }
+
+  _updatePool(pool, dt) {
+    if (!pool) return;
+    let active = false;
+    for (let i = 0; i < pool.count; i++) {
+      if (pool.life[i] <= 0) continue;
+      active = true;
+      pool.life[i] -= dt;
+      const o = i * 3;
+      if (pool.life[i] <= 0) {
+        pool.positions[o + 1] = -999;
+        continue;
+      }
+      const v = pool.velocities[i];
+      pool.positions[o] += v.x * dt;
+      pool.positions[o + 1] += v.y * dt;
+      pool.positions[o + 2] += v.z * dt;
+      v.y -= pool.gravity * dt;
+      const drag = Math.pow(pool.drag, dt * 60);
+      v.x *= drag; v.z *= drag;
+    }
+    if (active || pool.dirty) {
+      pool.points.geometry.attributes.position.needsUpdate = true;
+      pool.dirty = active;
+    }
   }
 
   setQuality(quality) {
     if (quality === this.quality) return;
     this.quality = quality;
     this.dispose();
+    this.resources = [];
+    this.pools = {};
+    this.sparkVelocities = [];
+    this.sparkLife = [];
     this._init();
   }
 
@@ -158,7 +248,7 @@ export class EffectsManager {
   }
 
   attachNitro(carMesh) {
-    if (!carMesh) return;
+    if (!carMesh || !this.nitroGroup) return;
     if (this.nitroGroup.parent === carMesh) return;
     carMesh.add(this.nitroGroup);
   }
@@ -174,11 +264,63 @@ export class EffectsManager {
     this.sparkLife[i] = 0.35 + Math.random() * 0.3;
   }
 
+  /** Burst of sparks/smoke at a barrier or car impact point. */
+  emitCollision(x, z, strength = 1, normal = null) {
+    const s = Math.max(0.25, Math.min(1.6, Number(strength) || 1));
+    const impact = this.pools.impact;
+    const smoke = this.pools.smoke;
+    const n = Math.round(10 + 18 * s);
+    const nx = normal && Number.isFinite(normal.x) ? normal.x : 0;
+    const nz = normal && Number.isFinite(normal.z) ? normal.z : 0;
+    for (let i = 0; i < n; i++) {
+      if (impact) {
+        const ang = Math.random() * Math.PI * 2;
+        const speed = (3 + Math.random() * 8) * (0.6 + s);
+        this._emit(
+          impact, x, 0.55 + Math.random() * 0.5, z,
+          Math.cos(ang) * speed + nx * speed * 0.8,
+          1.5 + Math.random() * 5 * s,
+          Math.sin(ang) * speed + nz * speed * 0.8,
+          0.28 + Math.random() * 0.45
+        );
+      }
+      if (smoke) {
+        this._emit(
+          smoke, x + (Math.random() - 0.5) * 1.2, 0.4 + Math.random() * 0.6, z + (Math.random() - 0.5) * 1.2,
+          (Math.random() - 0.5) * 2.4 + nx * 2, 0.4 + Math.random() * 1.4, (Math.random() - 0.5) * 2.4 + nz * 2,
+          0.5 + Math.random() * 0.6
+        );
+      }
+    }
+  }
+
+  /** Sparkle burst when a nitro pickup is collected. */
+  emitPickup(x, y, z, color = 0x00e5ff) {
+    const pool = this.pools.pickup;
+    if (!pool) return;
+    try { pool.points.material.color.setHex(color); } catch { /* ignore */ }
+    for (let i = 0; i < 22; i++) {
+      const ang = (i / 22) * Math.PI * 2;
+      const speed = 2.5 + Math.random() * 5.5;
+      this._emit(
+        pool, x, y + 0.8, z,
+        Math.cos(ang) * speed, 1.2 + Math.random() * 3.8, Math.sin(ang) * speed,
+        0.4 + Math.random() * 0.45
+      );
+    }
+  }
+
   update(dt, state = {}) {
     this._t += dt;
-    const { x = 0, z = 0, heading = 0, speed = 0, nitroActive = false, drifting = false, speedRatio = 0 } = state;
+    const {
+      x = 0, z = 0, heading = 0, speed = 0, nitroActive = false, drifting = false,
+      speedRatio = 0, surface = 'road', braking = false, topSpeed = 62, nitroColor = 0x00e5ff,
+    } = state;
     const hx = Math.sin(heading);
     const hz = Math.cos(heading);
+    const px = -hz;
+    const pz = hx;
+    const scale = (GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high).particleScale;
 
     // Rain follows the player horizontally and wraps inside a local box.
     if (this.rainLines && this.rainLines.visible) {
@@ -191,7 +333,6 @@ export class EffectsManager {
         let ry = arr[o + 1] - fall;
         let rz = arr[o + 2];
         if (ry < 0) { ry = 38 + Math.random() * 8; rx = (Math.random() - 0.5) * 90; rz = (Math.random() - 0.5) * 90; }
-        // wrap into [-45, 45] relative to player
         let dx = rx - x; if (dx > 45) rx -= 90; else if (dx < -45) rx += 90;
         let dz = rz - z; if (dz > 45) rz -= 90; else if (dz < -45) rz += 90;
         arr[o] = rx; arr[o + 1] = ry; arr[o + 2] = rz;
@@ -210,8 +351,8 @@ export class EffectsManager {
         for (let i = 0; i < this.speedCount; i++) {
           const o = i * 6;
           const rx = arr[o], ry = arr[o + 1], rz = arr[o + 2];
-          arr[o] = x + rx; arr[o + 1] = yLocal(ry); arr[o + 2] = z + rz;
-          arr[o + 3] = x + rx - hx * len; arr[o + 4] = yLocal(ry); arr[o + 5] = z + rz - hz * len;
+          arr[o] = x + rx; arr[o + 1] = ry; arr[o + 2] = z + rz;
+          arr[o + 3] = x + rx - hx * len; arr[o + 4] = ry; arr[o + 5] = z + rz - hz * len;
         }
         this.speedLines.geometry.attributes.position.needsUpdate = true;
         this.speedLines.material.opacity = Math.min(0.55, 0.12 + speedRatio * 0.35 + (nitroActive ? 0.15 : 0));
@@ -222,8 +363,9 @@ export class EffectsManager {
     if (this.nitroGroup) {
       this.nitroGroup.visible = !!nitroActive;
       if (nitroActive) {
-        const flicker = 0.85 + Math.random() * 0.45;
-        this.nitroGroup.scale.set(1, flicker, 1);
+        const flicker = 0.85 + Math.random() * 0.5;
+        this.nitroGroup.scale.set(1 + Math.random() * 0.08, flicker * 1.15, 1);
+        if (this.nitroGroup.children[0]?.material) this.nitroGroup.children[0].material.color.setHex(nitroColor);
       }
     }
 
@@ -233,9 +375,9 @@ export class EffectsManager {
         const count = this.quality === 'low' ? 1 : (this.quality === 'medium' ? 2 : 4);
         for (let k = 0; k < count; k++) {
           const side = Math.random() < 0.5 ? -1 : 1;
-          const px = x - hx * 1.5 + (-hz) * side * 1.0;
-          const pz = z - hz * 1.5 + hx * side * 1.0;
-          this._emitSpark(px, 0.22, pz,
+          const sx = x - hx * 1.5 + px * side * 1.0;
+          const sz = z - hz * 1.5 + pz * side * 1.0;
+          this._emitSpark(sx, 0.22, sz,
             -hx * (3 + Math.random() * 6) + (Math.random() - 0.5) * 4,
             1 + Math.random() * 3,
             -hz * (3 + Math.random() * 6) + (Math.random() - 0.5) * 4);
@@ -257,6 +399,82 @@ export class EffectsManager {
       if (dirty) this.sparks.geometry.attributes.position.needsUpdate = true;
     }
 
+    const absSpeed = Math.abs(speed);
+
+    // Tire smoke: drift + heavy braking at the rear wheels.
+    const smoke = this.pools.smoke;
+    if (smoke) {
+      const driftingRate = drifting && speed > 12 ? 26 + speedRatio * 18 : 0;
+      const brakingRate = braking && speed > 20 ? 10 : 0;
+      const rate = (driftingRate + brakingRate) * scale;
+      if (rate > 0) {
+        this._smokeAcc += dt * rate;
+        while (this._smokeAcc >= 1) {
+          this._smokeAcc -= 1;
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const ex = x - hx * 1.5 + px * side * 0.82;
+          const ez = z - hz * 1.5 + pz * side * 0.82;
+          this._emit(smoke, ex, 0.28, ez,
+            -hx * (1.5 + Math.random() * 2.5) + px * side * (0.8 + Math.random() * 1.8) + (Math.random() - 0.5),
+            0.55 + Math.random() * 1.1,
+            -hz * (1.5 + Math.random() * 2.5) + pz * side * (0.8 + Math.random() * 1.8) + (Math.random() - 0.5),
+            0.6 + Math.random() * 0.6);
+        }
+      } else {
+        this._smokeAcc = 0;
+      }
+    }
+
+    // Shoulder dust: kicked up when driving on the dirt shoulder.
+    const dust = this.pools.dust;
+    if (dust) {
+      const rate = surface === 'shoulder' && absSpeed > 6 ? (12 + speedRatio * 26) * scale : 0;
+      if (rate > 0) {
+        this._dustAcc += dt * rate;
+        while (this._dustAcc >= 1) {
+          this._dustAcc -= 1;
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const ex = x - hx * 1.7 + px * side * 0.9;
+          const ez = z - hz * 1.7 + pz * side * 0.9;
+          this._emit(dust, ex, 0.2, ez,
+            -hx * (1.2 + Math.random() * 2) + (Math.random() - 0.5) * 1.6 + px * side * 0.7,
+            0.6 + Math.random() * 1.4,
+            -hz * (1.2 + Math.random() * 2) + (Math.random() - 0.5) * 1.6 + pz * side * 0.7,
+            0.55 + Math.random() * 0.7);
+        }
+      } else {
+        this._dustAcc = 0;
+      }
+    }
+
+    // Nitro exhaust trail particles.
+    const trail = this.pools.trail;
+    if (trail) {
+      const rate = nitroActive && speed > 4 ? (60 + speedRatio * 45) * scale : 0;
+      if (rate > 0) {
+        this._trailAcc += dt * rate;
+        while (this._trailAcc >= 1) {
+          this._trailAcc -= 1;
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const ex = x - hx * 2.55 + px * side * 0.55;
+          const ez = z - hz * 2.55 + pz * side * 0.55;
+          this._emit(trail, ex, 0.5 + Math.random() * 0.15, ez,
+            -hx * (2 + Math.random() * 3) + (Math.random() - 0.5) * 0.9,
+            (Math.random() - 0.35) * 0.7,
+            -hz * (2 + Math.random() * 3) + (Math.random() - 0.5) * 0.9,
+            0.28 + Math.random() * 0.3);
+        }
+      } else {
+        this._trailAcc = 0;
+      }
+    }
+
+    this._updatePool(smoke, dt);
+    this._updatePool(dust, dt);
+    this._updatePool(trail, dt);
+    this._updatePool(this.pools.impact, dt);
+    this._updatePool(this.pools.pickup, dt);
+
     // Ambient motes slowly drift around the car.
     if (this.motes && this.motes.visible) {
       const arr = this.motePositions;
@@ -272,15 +490,18 @@ export class EffectsManager {
 
   dispose() {
     if (this.nitroGroup && this.nitroGroup.parent) this.nitroGroup.parent.remove(this.nitroGroup);
-    for (const obj of [this.rainLines, this.speedLines, this.sparks, this.motes]) {
+    const objects = [this.rainLines, this.speedLines, this.sparks, this.motes];
+    for (const key of Object.keys(this.pools || {})) {
+      if (this.pools[key]?.points) objects.push(this.pools[key].points);
+    }
+    for (const obj of objects) {
       if (obj && obj.parent) obj.parent.remove(obj);
     }
     for (const res of this.resources) {
       if (res && typeof res.dispose === 'function') res.dispose();
     }
     this.resources = [];
+    this.pools = {};
     this.rainLines = this.speedLines = this.sparks = this.motes = this.nitroGroup = null;
   }
 }
-
-function yLocal(y) { return y; }

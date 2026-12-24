@@ -474,22 +474,59 @@ function buildScenery(group, pts, env, preset, quality, trackProgress, roadWidth
   }
 }
 
-/** Adjust sun/hemisphere/fog for a time-of-day value (0 = midnight, 0.5 = noon). */
+const _sunCol = new THREE.Color();
+const _tmpColA = new THREE.Color();
+const _tmpColB = new THREE.Color();
+const _tmpColC = new THREE.Color();
+
+/** Adjust sun/hemisphere/fog/background for a time-of-day value (0 = midnight, 0.5 = noon). */
 export function applyTimeOfDay(scene, lights, env, tod) {
   if (!scene || !lights || !lights.sun || !env) return;
   const pal = env.palette;
-  const sunHeight = Math.sin((tod - 0.25) * Math.PI * 2); // -1 at midnight, +1 at noon
+  const t = ((Number(tod) % 1) + 1) % 1;
+  const sunHeight = Math.sin((t - 0.25) * Math.PI * 2); // -1 at midnight, +1 at noon
   const daylight = Math.max(0, Math.min(1, (sunHeight + 0.15) / 0.85));
-  const angle = (tod - 0.25) * Math.PI * 2;
-  lights.sun.position.set(Math.cos(angle) * 180, 60 + sunHeight * 220, Math.sin(angle) * 120);
-  lights.sun.intensity = env.dayNight ? (0.45 + daylight * 1.35) : 0.85;
-  lights.sun.color.setHex(daylight > 0.35 ? pal.sun : pal.neonPrimary);
-  lights.hemi.intensity = env.dayNight ? (0.45 + daylight * 0.75) : 0.6;
-  lights.hemi.color.setHex(daylight > 0.3 ? pal.hemiSky : pal.neonPrimary);
+  const angle = (t - 0.25) * Math.PI * 2;
+  const night = 1 - daylight;
+  // Golden hour peaks while the sun sits near the horizon (sunrise & sunset).
+  const golden = env.dayNight ? Math.max(0, 1 - Math.abs(sunHeight - 0.1) / 0.3) : 0;
+
+  // Directional sunlight orbits the track; elevation follows the sun.
+  lights.sun.position.set(Math.cos(angle) * 240, 30 + Math.max(0.04, sunHeight) * 240, Math.sin(angle) * 170);
+  lights.sun.intensity = env.dayNight ? (0.32 + daylight * 1.28) : 0.9;
+  _sunCol.setHex(pal.neonPrimary).lerp(_tmpColA.setHex(pal.sun), daylight);
+  if (golden > 0.01) _sunCol.lerp(_tmpColB.setHex(0xff9a4d), golden * 0.85);
+  lights.sun.color.copy(_sunCol);
+
+  lights.hemi.intensity = env.dayNight ? (0.42 + daylight * 0.72) : 0.56;
+  if (lights.hemi.color) lights.hemi.color.setHex(pal.hemiSky).lerp(_tmpColA.setHex(0xbfe4ff), daylight * 0.5);
+  if (lights.hemi.groundColor) lights.hemi.groundColor.setHex(pal.hemiGround);
+
+  // Map-specific neon bounce/fill lighting for wet-road reflections.
+  if (lights.fill) {
+    lights.fill.intensity = 0.2 + night * 0.3;
+    lights.fill.color.setHex(pal.neonSecondary);
+  }
+  if (lights.neonLight) {
+    const base = env.id === 'neon_city' ? 1.5
+      : env.id === 'digital_circuit' ? 1.35
+        : env.id === 'industrial_cyber' ? 1.2
+          : env.id === 'mountain_tech' ? 0.9
+            : 1.0;
+    lights.neonLight.intensity = base * (0.55 + night * 0.8);
+    lights.neonLight.distance = env.id === 'mountain_tech' ? 48 : 60;
+    lights.neonLight.color.setHex(pal.neonPrimary);
+  }
+
   if (scene.fog) {
-    const fogBase = new THREE.Color(pal.fog);
-    const dayFog = fogBase.clone().lerp(new THREE.Color(0x5b83ad), daylight * (env.dayNight ? 0.45 : 0));
-    scene.fog.color.copy(fogBase).lerp(dayFog, 0.65);
+    _tmpColA.setHex(pal.fog).lerp(_tmpColB.setHex(0x5b83ad), daylight * (env.dayNight ? 0.36 : 0));
+    if (golden > 0.01) _tmpColA.lerp(_tmpColC.setHex(0xc97a52), golden * (env.dayNight ? 0.22 : 0));
+    scene.fog.color.copy(_tmpColA);
+  }
+  if (scene.background && scene.background.isColor) {
+    _tmpColA.setHex(pal.skyHorizon).lerp(_tmpColB.setHex(0x6ea8dc), daylight * (env.dayNight ? 0.42 : 0));
+    if (golden > 0.01) _tmpColA.lerp(_tmpColC.setHex(0xe08a5a), golden * (env.dayNight ? 0.28 : 0));
+    scene.background.copy(_tmpColA);
   }
   if (lights.stars) lights.stars.visible = daylight < 0.25;
 }

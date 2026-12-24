@@ -260,6 +260,12 @@ export class Network {
     this.socket.emit('race:finished-client', payload || {});
   }
 
+  /** Ask the server to claim a nitro pickup (single-collector authority). */
+  collectPickup(id) {
+    if (!this.socket || !this.socket.connected) return Promise.resolve({ ok: false, error: 'Not connected.' });
+    return this._request('pickup:collect', { id }, 2500);
+  }
+
   requestRematch() {
     if (!this.socket || !this.socket.connected) return;
     this.socket.emit('room:request-rematch');

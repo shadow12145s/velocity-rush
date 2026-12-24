@@ -79,6 +79,146 @@
 
   const VEHICLE_LIST = Object.values(VEHICLES);
 
+  /* ---------- Garage tuning (real physics upgrades) ---------- */
+  const MAX_UPGRADE_LEVEL = 5;
+  const UPGRADE_KEYS = ['engine', 'acceleration', 'topSpeed', 'nitro', 'handling', 'braking'];
+  const UPGRADES = {
+    engine: { id: 'engine', label: 'ENGINE', desc: 'Internals & exhaust flow: power and top-end pull.', maxLevel: MAX_UPGRADE_LEVEL },
+    acceleration: { id: 'acceleration', label: 'ACCELERATION', desc: 'Launch mapping and boost spool: faster 0-100.', maxLevel: MAX_UPGRADE_LEVEL },
+    topSpeed: { id: 'topSpeed', label: 'TOP SPEED', desc: 'Gear ratio & aero: higher terminal velocity.', maxLevel: MAX_UPGRADE_LEVEL },
+    nitro: { id: 'nitro', label: 'NITRO CAPACITY', desc: 'Larger tank and faster recharge for longer boosts.', maxLevel: MAX_UPGRADE_LEVEL },
+    handling: { id: 'handling', label: 'HANDLING', desc: 'Suspension geometry & grip: sharper turn-in.', maxLevel: MAX_UPGRADE_LEVEL },
+    braking: { id: 'braking', label: 'BRAKING', desc: 'Larger discs & pads: shorter stopping distance.', maxLevel: MAX_UPGRADE_LEVEL },
+  };
+
+  const GARAGE_OPTIONS = {
+    finishes: [
+      { id: 'gloss', label: 'GLOSS' },
+      { id: 'metallic', label: 'METALLIC' },
+      { id: 'matte', label: 'MATTE' },
+      { id: 'chrome', label: 'CHROME' },
+    ],
+    stripes: [
+      { id: 'none', label: 'NONE' },
+      { id: 'dual', label: 'DUAL' },
+      { id: 'center', label: 'CENTER' },
+      { id: 'side', label: 'SIDE' },
+    ],
+    tints: [
+      { id: 'light', label: 'LIGHT' },
+      { id: 'medium', label: 'MEDIUM' },
+      { id: 'dark', label: 'DARK' },
+      { id: 'limo', label: 'LIMO' },
+    ],
+    wheelStyles: [
+      { id: 'spoke', label: 'SPOKE' },
+      { id: 'turbine', label: 'TURBINE' },
+      { id: 'disc', label: 'DISC' },
+    ],
+    spoilerStyles: [
+      { id: 'none', label: 'NONE' },
+      { id: 'lip', label: 'LIP' },
+      { id: 'wing', label: 'WING' },
+    ],
+    underglowColors: ['#00e5ff', '#ff2bd6', '#3dff8b', '#ffb02e', '#a86bff', '#ff3b5c', '#ffffff', '#ffd23b'],
+    rimColors: ['#c8d8e8', '#ffd23b', '#00e5ff', '#ff2bd6', '#7dffb0', '#20242e'],
+    headlightColors: ['#dafaff', '#ffffff', '#00e5ff', '#ffd23b', '#a86bff'],
+    taillightColors: ['#ff2a5c', '#ff2bd6', '#ff7b2e', '#00e5ff'],
+  };
+
+  const DEFAULT_APPEARANCE = {
+    color: '#00e5ff',
+    finish: 'gloss',
+    stripeStyle: 'none',
+    underglowColor: '#00e5ff',
+    wheelStyle: 'spoke',
+    spoilerStyle: 'wing',
+    rimColor: '#c8d8e8',
+    windowTint: 'medium',
+    headlightColor: '#dafaff',
+    taillightColor: '#ff2a5c',
+  };
+
+  function isHexColor(value) {
+    return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+  }
+
+  function normalizeChoice(value, options, fallback) {
+    return options.some((o) => o.id === value) ? value : fallback;
+  }
+
+  function normalizeAppearance(raw = {}, fallbackColor = '#00e5ff') {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const color = isHexColor(src.color) ? src.color.toLowerCase()
+      : (isHexColor(src.carColor) ? src.carColor.toLowerCase() : (isHexColor(fallbackColor) ? fallbackColor.toLowerCase() : DEFAULT_APPEARANCE.color));
+    const underglowColor = isHexColor(src.underglowColor) ? src.underglowColor.toLowerCase()
+      : (isHexColor(src.accentColor) ? src.accentColor.toLowerCase() : color);
+    const rimColor = isHexColor(src.rimColor) ? src.rimColor.toLowerCase() : DEFAULT_APPEARANCE.rimColor;
+    const headlightColor = isHexColor(src.headlightColor) ? src.headlightColor.toLowerCase() : DEFAULT_APPEARANCE.headlightColor;
+    const taillightColor = isHexColor(src.taillightColor) ? src.taillightColor.toLowerCase() : DEFAULT_APPEARANCE.taillightColor;
+    return {
+      color,
+      finish: normalizeChoice(src.finish, GARAGE_OPTIONS.finishes, DEFAULT_APPEARANCE.finish),
+      stripeStyle: normalizeChoice(src.stripeStyle, GARAGE_OPTIONS.stripes, DEFAULT_APPEARANCE.stripeStyle),
+      underglowColor,
+      wheelStyle: normalizeChoice(src.wheelStyle, GARAGE_OPTIONS.wheelStyles, DEFAULT_APPEARANCE.wheelStyle),
+      spoilerStyle: normalizeChoice(src.spoilerStyle, GARAGE_OPTIONS.spoilerStyles, DEFAULT_APPEARANCE.spoilerStyle),
+      rimColor,
+      windowTint: normalizeChoice(src.windowTint, GARAGE_OPTIONS.tints, DEFAULT_APPEARANCE.windowTint),
+      headlightColor,
+      taillightColor,
+    };
+  }
+
+  function normalizeUpgrades(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const out = {};
+    for (const key of UPGRADE_KEYS) {
+      const n = Math.floor(Number(src[key]));
+      out[key] = Number.isFinite(n) ? Math.max(0, Math.min(MAX_UPGRADE_LEVEL, n)) : 0;
+    }
+    return out;
+  }
+
+  function getUpgradedVehicle(id, upgrades = null) {
+    const base = VEHICLES[id] || VEHICLES.apex || VEHICLE_LIST[0];
+    const u = normalizeUpgrades(upgrades);
+    const lv = (key) => u[key] || 0;
+    const total = UPGRADE_KEYS.reduce((sum, key) => sum + lv(key), 0);
+    const baseNitroDrain = base.nitroDrain;
+    const upgraded = {
+      ...base,
+      shape: base.shape ? { ...base.shape } : base.shape,
+      stats: base.stats ? { ...base.stats } : base.stats,
+      topSpeed: base.topSpeed + lv('topSpeed') * 1.15 + lv('engine') * 0.55,
+      accel: base.accel + lv('engine') * 0.9 + lv('acceleration') * 1.45,
+      brakeDecel: base.brakeDecel + lv('braking') * 2.1,
+      naturalDecel: base.naturalDecel + lv('braking') * 0.28,
+      turnRateBase: base.turnRateBase * (1 + lv('handling') * 0.028),
+      grip: base.grip * (1 + lv('handling') * 0.022),
+      driftFactor: base.driftFactor * (1 + lv('handling') * 0.008),
+      nitroBoost: base.nitroBoost + lv('engine') * 0.012,
+      nitroAccelMult: base.nitroAccelMult + lv('acceleration') * 0.018,
+      nitroDrain: Math.max(baseNitroDrain * 0.62, baseNitroDrain - lv('nitro') * 1.6),
+      nitroRecharge: base.nitroRecharge + lv('nitro') * 1.45,
+      nitroMax: 100 + lv('nitro') * 15,
+      upgradeLevels: u,
+      upgradeTotal: total,
+    };
+    return upgraded;
+  }
+
+  /* ---------- Nitro pickup pads (shared solo + authoritative multiplayer) ---------- */
+  const PICKUP_RESPAWN_MS = 12000;
+  const PICKUP_RADIUS = 9.5;
+  const PICKUP_NITRO_GAIN = 30;
+  const PICKUPS = [
+    { id: 0, fraction: 0.16, side: -6.5 },
+    { id: 1, fraction: 0.40, side: 6.5 },
+    { id: 2, fraction: 0.66, side: -6.5 },
+    { id: 3, fraction: 0.90, side: 6.5 },
+  ].map((p) => ({ ...p, radius: PICKUP_RADIUS, nitroGain: PICKUP_NITRO_GAIN, respawnMs: PICKUP_RESPAWN_MS }));
+
   const ENVIRONMENTS = {
     neon_city: {
       id: 'neon_city', name: 'NEON CYBER CITY', tagline: 'Midnight megacity, rain-slick asphalt',
@@ -181,6 +321,18 @@
     GRAPHICS_PRESETS,
     VEHICLES,
     VEHICLE_LIST,
+    MAX_UPGRADE_LEVEL,
+    UPGRADE_KEYS,
+    UPGRADES,
+    GARAGE_OPTIONS,
+    DEFAULT_APPEARANCE,
+    normalizeAppearance,
+    normalizeUpgrades,
+    getUpgradedVehicle,
+    PICKUP_RESPAWN_MS,
+    PICKUP_RADIUS,
+    PICKUP_NITRO_GAIN,
+    PICKUPS,
     ENVIRONMENTS,
     ENVIRONMENT_LIST,
     MODES,
