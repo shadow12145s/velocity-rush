@@ -644,7 +644,9 @@ function setupFullscreen() {
   state.fullscreen = createFullscreenController({
     doc: document,
     win: window,
-    root: document.body,
+    // Fullscreen the game surface itself so canvas, HUD, overlays and touch
+    // controls share one fullscreen compositing layer on Android Chrome.
+    root: document.getElementById('game-root') || document.body,
     onChange: updateFullscreenUi,
     onError: (message) => showFsToast(message),
   });

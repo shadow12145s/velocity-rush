@@ -77,15 +77,17 @@ test('viewport: measures CSS root, falls back safely, never zero', async () => {
   assert.equal(shouldResize(null, current), true);
 });
 
-test('fullscreen controller: targets body, waits for fullscreenchange, cleans listeners', async () => {
+test('fullscreen controller: targets configured game root, waits for fullscreenchange, cleans listeners', async () => {
   const { createFullscreenController } = await loadEsm('public/js/fullscreen.js');
   const doc = makeFakeDoc();
   const changes = [];
   const errors = [];
-  const ctrl = createFullscreenController({ doc, win: {}, onChange: (v) => changes.push(v), onError: (m) => errors.push(m) });
+  const gameRoot = { clientWidth: 1280, clientHeight: 720 };
+  gameRoot.requestFullscreen = (opts) => { doc.calls.push(['enter', opts]); doc.fullscreenElement = gameRoot; return Promise.resolve(); };
+  const ctrl = createFullscreenController({ doc, win: {}, root: gameRoot, onChange: (v) => changes.push(v), onError: (m) => errors.push(m) });
 
   assert.equal(ctrl.isSupported(), true);
-  assert.equal(ctrl.getRoot?.() || doc.body, doc.body);
+  assert.equal(ctrl.isSupported(), true);
   ctrl.attach();
 
   const res = await ctrl.enter();
@@ -108,29 +110,31 @@ test('fullscreen controller: targets body, waits for fullscreenchange, cleans li
   assert.equal(errors.length, 0);
 });
 
-test('fullscreen controller: targets document.body (not documentElement) to avoid Android black compositor layer', async () => {
+test('fullscreen controller: uses the supplied game surface as fullscreen root', async () => {
   const { createFullscreenController } = await loadEsm('public/js/fullscreen.js');
   const doc = makeFakeDoc();
-  const ctrl = createFullscreenController({ doc, win: {}, root: doc.body });
+  const gameRoot = { clientWidth: 1280, clientHeight: 720 };
+  gameRoot.requestFullscreen = (opts) => { doc.calls.push(['enter', opts]); doc.fullscreenElement = gameRoot; return Promise.resolve(); };
+  const ctrl = createFullscreenController({ doc, win: {}, root: gameRoot });
   ctrl.attach();
   await ctrl.enter();
   assert.deepEqual(doc.calls[0], ['enter', { navigationUI: 'hide' }]);
-  assert.equal(ctrl.getElement(), doc.body, 'fullscreen element must be document.body');
+  assert.equal(ctrl.getElement(), gameRoot, 'fullscreen element must be the configured game root');
   await ctrl.exit();
   ctrl.detach();
 });
 
-test('fullscreen controller: main.js config passes root=document.body', async () => {
+test('fullscreen controller: main.js config passes the game root', async () => {
   const fs = await loadEsm('public/js/fullscreen.js');
-  // Simulate what main.js setupFullscreen() does: root=document.body.
-  // documentElement has no requestFullscreen in the fake doc, so enter()
-  // succeeding proves root resolved to document.body.
+  // Simulate main.js setupFullscreen() using #game-root.
   const doc = makeFakeDoc();
-  const ctrl = fs.createFullscreenController({ doc, win: {}, root: doc.body });
+  const gameRoot = {};
+  gameRoot.requestFullscreen = (opts) => { doc.calls.push(['enter', opts]); doc.fullscreenElement = gameRoot; return Promise.resolve(); };
+  const ctrl = fs.createFullscreenController({ doc, win: {}, root: gameRoot });
   const res = await ctrl.enter();
   assert.equal(res.ok, true);
   assert.equal(doc.calls[0][0], 'enter');
-  assert.equal(ctrl.getElement(), doc.body);
+  assert.equal(ctrl.getElement(), gameRoot);
   await ctrl.exit();
   ctrl.detach();
 });

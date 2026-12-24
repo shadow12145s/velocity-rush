@@ -116,6 +116,9 @@ export class Game {
     this._resize = this.resize.bind(this);
     this._onContextRestored = this.onContextRestored.bind(this);
     this._onContextLost = this.onContextLost.bind(this);
+    this._resizeObserver = null;
+    this._onPageShow = () => this.resize(true);
+    this._onVisibilityChange = () => { if (!document.hidden) this.resize(true); };
     this._lastW = 0;
     this._lastH = 0;
     this._lastDpr = 0;
@@ -208,6 +211,14 @@ export class Game {
 
       window.addEventListener('resize', this._resize);
       window.addEventListener('orientationchange', this._resize);
+      window.addEventListener('pageshow', this._onPageShow);
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+      // Android Chrome can resize the fullscreen element without a reliable
+      // window.resize event. Observe the actual game viewport instead.
+      if (typeof ResizeObserver !== 'undefined') {
+        this._resizeObserver = new ResizeObserver(() => this.resize(true));
+        this._resizeObserver.observe(this.canvas.parentElement || this.canvas);
+      }
       if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
         window.visualViewport.addEventListener('resize', this._resize);
       }
@@ -664,7 +675,11 @@ export class Game {
 
   /** Called when the GPU WebGL context is lost. Marks rendering as paused
    *  and schedules recovery on the next frame. */
-  onContextLost() {
+  onContextLost(event) {
+    // Required by the WebGL specification: preventDefault opts into browser
+    // context restoration. Without it, a transient Android GPU reset can
+    // permanently leave the canvas black.
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
     this._contextLost = true;
     this._contextLostAt = Date.now();
     // Prevent default so the browser doesn't try its own (often broken) restore.
@@ -1631,6 +1646,9 @@ export class Game {
     this.stop();
     window.removeEventListener('resize', this._resize);
     window.removeEventListener('orientationchange', this._resize);
+    window.removeEventListener('pageshow', this._onPageShow);
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    if (this._resizeObserver) { this._resizeObserver.disconnect(); this._resizeObserver = null; }
     if (window.visualViewport && typeof window.visualViewport.removeEventListener === 'function') {
       window.visualViewport.removeEventListener('resize', this._resize);
     }
