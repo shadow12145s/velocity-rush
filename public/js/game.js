@@ -302,6 +302,7 @@ export class Game {
   setEnvironment(id) {
     const env = getEnvironment(id);
     if (!env) return;
+    if (env.id === this.environmentId && this.trackGroup) return;
     this.environmentId = env.id;
     this.timeOfDay = null;
     this._dayNightClock = 0;
@@ -448,6 +449,9 @@ export class Game {
     this.driftScore = 0;
     this.driftCombo = 1;
     this.driftEndAt = null;
+    this.peakSpeedKmh = 0;
+    this._wrongWay = false;
+    this.cameraRig?.snap();
   }
 
   getSpawnPoint(index) {
@@ -466,23 +470,29 @@ export class Game {
   }
 
   // ----- Race lifecycle -----
-  startSolo(mode = 'single') {
+  startSolo(mode = 'single', options = {}) {
     this.mode = mode;
     this.roomCode = null;
     this.isHost = true;
-    this.totalLaps = (mode === 'practice' || mode === 'drift') ? 99 : 3;
+    const requestedLaps = Number(options.laps);
+    this.totalLaps = (mode === 'practice' || mode === 'drift')
+      ? 99
+      : (Number.isFinite(requestedLaps) && requestedLaps >= 1 ? Math.min(10, Math.round(requestedLaps)) : 3);
+    this.aiDifficulty = options.aiDifficulty || 'pro';
     this.resetRaceCommon();
-    if (mode === 'ai_race') this.spawnAIRacers();
+    if (mode === 'ai_race') this.spawnAIRacers(this.aiDifficulty);
     if (mode === 'drift') this.driftEndAt = Date.now() + DRIFT_DURATION_MS;
     this.beginRaceCountdown(3, true);
   }
 
-  spawnAIRacers() {
+  spawnAIRacers(difficulty = 'pro') {
     this.clearAIRacers();
     if (!this.scene || !TRACK) return;
+    const mult = difficulty === 'rookie' ? 0.78 : (difficulty === 'ace' ? 1.08 : 1.0);
     AI_PROFILES.forEach((prof, i) => {
       const ai = new AIRacer({
         ...prof,
+        skill: Math.min(1, Math.max(0.55, prof.skill * mult)),
         spawnIndex: i + 1,
         track: TRACK,
         getPointAtProgress,
@@ -703,13 +713,16 @@ export class Game {
     // Give the browser up to 500 ms to fire webglcontextrestored on its own.
     // On low-end Android a longer wait leaves the screen black too long.
     if (now - this._contextLostAt < 500) return true;
-    // No restore event: force a resize+render which re-creates the drawing
-    // buffer and lets Three.js re-upload all WebGL resources.
+    const gl = this.renderer && this.renderer.getContext && this.renderer.getContext();
+    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+      this._contextLostAt = now;
+      return true;
+    }
     this._lastW = 0;
     this._lastH = 0;
     this._lastDpr = 0;
     this._contextLost = false;
-    this.resize();
+    this.resize(true);
     this.render();
     return true;
   }
@@ -843,6 +856,15 @@ export class Game {
     if (events.gearShift && settings.sound) sfxGear();
     this.driftScore = p.driftScore || 0;
     this.driftCombo = p.driftCombo || 1;
+    const speedKmh = Math.round(Math.abs(p.speed) * 3.6);
+    if (speedKmh > (this.peakSpeedKmh || 0)) this.peakSpeedKmh = speedKmh;
+    if (TRACK && this.raceStarted && !p.finished && p.speed > 4) {
+      const ti = getTrackProgress(p.x, p.z);
+      const dot = Math.sin(p.heading) * Math.sin(ti.heading) + Math.cos(p.heading) * Math.cos(ti.heading);
+      this._wrongWay = dot < -0.45;
+    } else {
+      this._wrongWay = false;
+    }
 
     // Apply body suspension tilt + wheel animation
     this.playerCar.position.set(p.x, 0, p.z);
@@ -964,16 +986,6 @@ export class Game {
       this.effects.emitPickup(this.player.x, 0.5, this.player.z, 0x00e5ff);
     }
 
-    // Local stats are authoritative only for solo modes; multiplayer uses server standings.
-    if (this.mode !== 'multiplayer') {
-      localStats.races = (localStats.races || 0) + 1;
-      if (this.player.bestLapMs != null && (localStats.bestLapMs == null || this.player.bestLapMs < localStats.bestLapMs)) {
-        localStats.bestLapMs = this.player.bestLapMs;
-      }
-      localStats.wins = (localStats.wins || 0) + 1;
-      saveLocalStats();
-    }
-
     if (this.mode === 'multiplayer') {
       if (!this.localFinishSent) {
         this.localFinishSent = true;
@@ -988,6 +1000,18 @@ export class Game {
       this.raceActive = false;
       const standings = this.buildLocalFinalStandings();
       const result = standings.find(s => s.isMe) || this.buildSoloResult();
+      // Local stats are authoritative only for solo modes; multiplayer uses server standings.
+      localStats.races = (localStats.races || 0) + 1;
+      if (this.player.bestLapMs != null && (localStats.bestLapMs == null || this.player.bestLapMs < localStats.bestLapMs)) {
+        localStats.bestLapMs = this.player.bestLapMs;
+      }
+      if ((this.peakSpeedKmh || 0) > (localStats.topSpeedKmh || 0)) {
+        localStats.topSpeedKmh = this.peakSpeedKmh;
+      }
+      if (result.position === 1 && !timedOut) {
+        localStats.wins = (localStats.wins || 0) + 1;
+      }
+      saveLocalStats();
       this.submitSoloResult(result, { timedOut }).then((saved) => {
         if (saved && this.onSoloSubmitted) this.onSoloSubmitted(result);
       });
@@ -996,6 +1020,7 @@ export class Game {
         standings,
         localPlayerId: this.player.id,
         driftScore: this.driftScore,
+        peakSpeedKmh: this.peakSpeedKmh || 0,
       });
     }
   }
@@ -1022,7 +1047,7 @@ export class Game {
   buildLocalFinalStandings() {
     if (this.mode !== 'ai_race') return [this.buildSoloResult()];
     const all = [
-      { ...this.buildSoloResult() },
+      { ...this.buildSoloResult(), _progress: this.player.progress || 0 },
       ...this.aiRacers.map(ai => ({
         id: ai.id,
         name: ai.name,
@@ -1035,6 +1060,7 @@ export class Game {
         driftScore: ai.state.driftScore || 0,
         finished: ai.state.finished,
         isMe: false,
+        _progress: ai.state.progress || 0,
       })),
     ];
     all.sort((a, b) => {
@@ -1042,7 +1068,7 @@ export class Game {
       if (a.finished) return -1;
       if (b.finished) return 1;
       if (b.lap !== a.lap) return b.lap - a.lap;
-      return 0;
+      return (b._progress || 0) - (a._progress || 0);
     });
     all.forEach((s, i) => { s.position = i + 1; });
     return all;
@@ -1403,6 +1429,9 @@ export class Game {
       localStats.races = (localStats.races || 0) + 1;
       this._raceCounted = true;
     }
+    if ((this.peakSpeedKmh || 0) > (localStats.topSpeedKmh || 0)) {
+      localStats.topSpeedKmh = this.peakSpeedKmh;
+    }
     saveLocalStats();
 
     this.onRaceFinished && this.onRaceFinished({
@@ -1410,6 +1439,7 @@ export class Game {
       standings,
       localPlayerId: myId,
       roomCode: payload?.roomCode,
+      peakSpeedKmh: this.peakSpeedKmh || 0,
     });
   }
 
@@ -1561,6 +1591,9 @@ export class Game {
       cameraMode: this.cameraMode,
       environment: this.environmentId,
       weather: this.effectiveWeather(),
+      wrongWay: !!this._wrongWay,
+      progressPct: TRACK && TRACK.totalLength ? Math.max(0, Math.min(100, Math.round((p.progress / TRACK.totalLength) * 100))) : 0,
+      peakSpeedKmh: this.peakSpeedKmh || 0,
     });
   }
 
@@ -1586,13 +1619,14 @@ export class Game {
       finished: this.player.finished,
       color: profile.carColor,
       isMe: true,
+      _progress: this.player.progress || 0,
     }];
     if (this.mode === 'ai_race') {
       for (const ai of this.aiRacers) {
         list.push({
           id: ai.id, name: ai.name, position: 0, lap: ai.state.lap,
           totalLaps: this.totalLaps, finished: ai.state.finished,
-          color: ai.state.carColor, isMe: false, _progress: ai.state.progress,
+          color: ai.state.carColor, isMe: false, _progress: ai.state.progress || 0,
         });
       }
       list.sort((a, b) => {
@@ -1600,7 +1634,7 @@ export class Game {
         if (a.finished) return -1;
         if (b.finished) return 1;
         if (b.lap !== a.lap) return b.lap - a.lap;
-        return 0;
+        return (b._progress || 0) - (a._progress || 0);
       });
       list.forEach((s, i) => { s.position = i + 1; });
     }
@@ -1641,6 +1675,36 @@ export class Game {
 
   // ----- Public helpers -----
   getPlayerState() { return this.player; }
+
+  snapCamera() {
+    this.cameraRig?.snap();
+  }
+
+  /** Reset player car cleanly onto the nearest track centerline point (solo modes). */
+  resetToTrack() {
+    if (!this.player || !TRACK || this.mode === 'multiplayer') return false;
+    const p = this.player;
+    const info = getTrackProgress(p.x, p.z);
+    if (info && info.nearestPoint) {
+      p.x = info.nearestPoint.x;
+      p.z = info.nearestPoint.z;
+      p.heading = info.heading;
+    }
+    p.speed = 0;
+    p.latVel = 0;
+    p.yawRate = 0;
+    p.steerAngle = 0;
+    this._wrongWay = false;
+    if (this.playerCar) {
+      this.playerCar.position.set(p.x, 0, p.z);
+      this.playerCar.rotation.y = p.heading;
+      this.playerCar.rotation.x = 0;
+      this.playerCar.rotation.z = 0;
+    }
+    this.snapCamera();
+    this.onRaceMessage && this.onRaceMessage('CAR RESET TO TRACK', 900);
+    return true;
+  }
 
   resetToStart() {
     this.cancelCountdown();

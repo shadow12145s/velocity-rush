@@ -20,6 +20,7 @@ export class EffectsManager {
     this.rainPositions = null;
     this.speedLines = null;
     this.speedPositions = null;
+    this.speedOffsets = null;
     this.speedCount = 0;
     this.nitroGroup = null;
     this.sparks = null;
@@ -72,13 +73,16 @@ export class EffectsManager {
     this.speedCount = Math.max(0, Math.round(48 * scale));
     const speedGeo = this._track(new THREE.BufferGeometry());
     this.speedPositions = new Float32Array(this.speedCount * 6);
+    this.speedOffsets = new Float32Array(this.speedCount * 3);
     for (let i = 0; i < this.speedCount; i++) {
       const o = i * 6;
+      const off = i * 3;
       const angle = (i / Math.max(1, this.speedCount)) * Math.PI * 2 + Math.random() * 0.2;
       const radius = 6 + Math.random() * 12;
       const x = Math.cos(angle) * radius;
       const y = 1 + Math.random() * 6;
       const z = Math.sin(angle) * radius;
+      this.speedOffsets[off] = x; this.speedOffsets[off + 1] = y; this.speedOffsets[off + 2] = z;
       this.speedPositions[o] = x; this.speedPositions[o + 1] = y; this.speedPositions[o + 2] = z;
       this.speedPositions[o + 3] = x; this.speedPositions[o + 4] = y; this.speedPositions[o + 5] = z - 3;
     }
@@ -345,12 +349,14 @@ export class EffectsManager {
     if (this.speedLines) {
       const on = (speedRatio > 0.62 || nitroActive) && speed > 12;
       this.speedLines.visible = on;
-      if (on) {
+      if (on && this.speedOffsets) {
         const arr = this.speedPositions;
+        const offs = this.speedOffsets;
         const len = 2.5 + speedRatio * 7 + (nitroActive ? 3 : 0);
         for (let i = 0; i < this.speedCount; i++) {
           const o = i * 6;
-          const rx = arr[o], ry = arr[o + 1], rz = arr[o + 2];
+          const off = i * 3;
+          const rx = offs[off], ry = offs[off + 1], rz = offs[off + 2];
           arr[o] = x + rx; arr[o + 1] = ry; arr[o + 2] = z + rz;
           arr[o + 3] = x + rx - hx * len; arr[o + 4] = ry; arr[o + 5] = z + rz - hz * len;
         }

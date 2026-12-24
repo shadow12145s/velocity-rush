@@ -140,6 +140,7 @@
             <div class="lap-time-row"><span>CURRENT</span><span id="hud-cur-lap">00:00.000</span></div>
             <div class="lap-time-row"><span>BEST LAP</span><span id="hud-best-lap">--:--.---</span></div>
             <div class="lap-time-row"><span>LAST LAP</span><span id="hud-last-lap">--:--.---</span></div>
+            <div class="lap-time-row"><span>TRACK</span><span id="hud-progress">0%</span></div>
           </div>
         </div>
       </div>
@@ -150,12 +151,19 @@
         <div class="countdown-text">GET READY</div>
       </div>
 
-      <!-- Race message / wrong way etc -->
+      <!-- Wrong way / race messages -->
+      <div id="wrong-way-banner" class="wrong-way-banner hidden">⚠ WRONG WAY — TURN AROUND</div>
       <div id="race-message" class="race-message hidden"></div>
 
-      <!-- Pause/menu button -->
+      <!-- HUD quick action buttons -->
       <button id="btn-pause" class="hud-btn hud-btn-pause" aria-label="Pause" title="Pause (Esc)">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="5" y="4" width="3" height="16" rx="1"/><rect x="12" y="4" width="3" height="16" rx="1"/></svg>
+      </button>
+      <button id="btn-reset-track" class="hud-btn hud-btn-reset" aria-label="Reset car to track" title="Reset to Track (R)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+      <button id="btn-hud-mute" class="hud-btn hud-btn-mute" aria-label="Toggle audio" title="Mute / Unmute (M)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
       </button>
       <button id="btn-fullscreen-hud" class="hud-btn hud-btn-fullscreen" data-fullscreen-toggle aria-label="Toggle fullscreen" aria-pressed="false" title="Fullscreen (F)">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
@@ -231,7 +239,7 @@
     <header class="menu-header">
       <div class="brand">
         <div class="brand-mark">VR</div>
-        <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">5.0</span></div>
+        <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">6.0</span></div>
       </div>
       <div class="header-right">
         <button class="fs-btn menu-fs-btn" id="btn-fullscreen-menu" data-fullscreen-toggle aria-label="Toggle fullscreen" aria-pressed="false" title="Fullscreen (F)">
@@ -281,12 +289,12 @@
             </button>
           </div>
           <div class="quick-tiles" id="quick-tiles">
-            <button class="quick-tile" data-screen="screen-collection"><span class="qt-icon">⌁</span><span>CAR COLLECTION</span></button>
-            <button class="quick-tile" data-screen="screen-garage"><span class="qt-icon">✦</span><span>GARAGE</span></button>
             <button class="quick-tile" data-screen="screen-modes"><span class="qt-icon">◷</span><span>RACE MODES</span></button>
+            <button class="quick-tile" data-screen="screen-collection"><span class="qt-icon">⌁</span><span>CAR SHOWROOM</span></button>
+            <button class="quick-tile" data-screen="screen-garage"><span class="qt-icon">✦</span><span>GARAGE &amp; TUNE</span></button>
+            <button class="quick-tile" data-screen="screen-graphics"><span class="qt-icon">◈</span><span>WORLD &amp; GFX</span></button>
             <button class="quick-tile" data-screen="screen-leaderboard"><span class="qt-icon">▤</span><span>LEADERBOARD</span></button>
-            <button class="quick-tile" data-screen="screen-graphics"><span class="qt-icon">⚙</span><span>GRAPHICS</span></button>
-            <button class="quick-tile" data-screen="screen-settings"><span class="qt-icon">☰</span><span>SETTINGS</span></button>
+            <button class="quick-tile" data-screen="screen-profile"><span class="qt-icon">★</span><span>DRIVER PROFILE</span></button>
           </div>
           <div class="hero-stats">
             <div class="stat"><div class="stat-value">10</div><div class="stat-label">Vehicles</div></div>
@@ -296,54 +304,51 @@
           </div>
         </div>
         <div class="home-menu">
-          <div class="featured-ride" aria-label="Featured vehicle: Apex GT">
-            <div class="featured-topline"><span class="featured-live"><i></i> FEATURED MACHINE</span><span class="featured-class">S / STREET SPEC</span></div>
+          <div class="featured-ride" aria-label="Equipped vehicle telemetry">
+            <div class="featured-topline">
+              <span class="featured-live"><i></i> EQUIPPED MACHINE</span>
+              <span class="featured-class" id="home-car-badge">SPORTS</span>
+            </div>
             <div class="featured-art" aria-hidden="true">
-              <div class="featured-halo"></div>
-              <div class="featured-car"><span class="car-glass"></span><span class="car-hood"></span><span class="car-wheel wheel-a"></span><span class="car-wheel wheel-b"></span><span class="car-light"></span></div>
+              <div class="featured-halo" id="home-car-halo"></div>
+              <div class="featured-car" id="home-car-visual"><span class="car-glass"></span><span class="car-hood"></span><span class="car-wheel wheel-a"></span><span class="car-wheel wheel-b"></span><span class="car-light"></span></div>
               <div class="featured-floor"></div>
             </div>
-            <div class="featured-meta"><div><span class="featured-kicker">YOUR NEXT OBSESSION</span><strong>APEX <em>GT</em></strong><small>Precision built. Night proven.</small></div><button class="featured-open" data-screen="screen-garage" aria-label="Open garage">↗</button></div>
-            <div class="featured-specs"><span><b>920</b><small>HP CLASS</small></span><span><b>3.1s</b><small>0–100</small></span><span><b>340</b><small>KM/H</small></span></div>
+            <div class="featured-meta">
+              <div>
+                <span class="featured-kicker" id="home-car-upgrades">STOCK TUNE · LV 0/30</span>
+                <strong id="home-car-name">VR-01 <em>APEX</em></strong>
+                <small id="home-car-sub">Balanced circuit precision</small>
+              </div>
+              <button class="featured-open" data-screen="screen-garage" aria-label="Customize in garage">↗</button>
+            </div>
+            <div class="featured-specs">
+              <span><b id="home-car-speed">223</b><small>KM/H TOP</small></span>
+              <span><b id="home-car-accel">24.0</b><small>M/S² ACCEL</small></span>
+              <span><b id="home-car-grip">100%</b><small>GRIP</small></span>
+            </div>
           </div>
-          <nav class="main-nav">
-            <button class="nav-item" data-screen="screen-modes">
-              <span class="nav-num">01</span>
-              <span class="nav-label">RACE MODES</span>
-              <span class="nav-desc">Single, Time Trial, Drift, Practice, AI</span>
-              <span class="nav-arrow">→</span>
-            </button>
-            <button class="nav-item" data-screen="screen-multiplayer">
-              <span class="nav-num">02</span>
-              <span class="nav-label">MULTIPLAYER</span>
-              <span class="nav-desc">Quick match, private rooms, room codes</span>
-              <span class="nav-arrow">→</span>
-            </button>
-            <button class="nav-item" data-screen="screen-garage">
-              <span class="nav-num">03</span>
-              <span class="nav-label">GARAGE</span>
-              <span class="nav-desc">10 vehicles, 6 classes, tuning &amp; decals</span>
-              <span class="nav-arrow">→</span>
-            </button>
-            <button class="nav-item" data-screen="screen-leaderboard">
-              <span class="nav-num">04</span>
-              <span class="nav-label">LEADERBOARD</span>
-              <span class="nav-desc">Global rankings & records</span>
-              <span class="nav-arrow">→</span>
-            </button>
-            <button class="nav-item" data-screen="screen-settings">
-              <span class="nav-num">05</span>
-              <span class="nav-label">SETTINGS</span>
-              <span class="nav-desc">Graphics, controls, audio</span>
-              <span class="nav-arrow">→</span>
-            </button>
-            <button class="nav-item" data-screen="screen-profile">
-              <span class="nav-num">06</span>
-              <span class="nav-label">PROFILE</span>
-              <span class="nav-desc">Driver name & stats</span>
-              <span class="nav-arrow">→</span>
-            </button>
-          </nav>
+
+          <div class="command-deck">
+            <div class="deck-world-row">
+              <div>
+                <span class="deck-kicker">ACTIVE TRACK WORLD</span>
+                <strong id="home-world-name">NEON CYBER CITY</strong>
+                <small id="home-world-weather">AUTO WEATHER · HIGH QUALITY</small>
+              </div>
+              <button class="btn-secondary btn-small" data-screen="screen-graphics">WORLD →</button>
+            </div>
+            <div class="deck-telemetry-row">
+              <div class="deck-stat"><span id="home-driver-lv">LV 1</span><small>LEVEL</small></div>
+              <div class="deck-stat"><span id="home-driver-wins">0</span><small>WINS</small></div>
+              <div class="deck-stat"><span id="home-driver-best">--:--</span><small>BEST LAP</small></div>
+              <div class="deck-stat"><span id="home-driver-topspeed">0</span><small>PEAK KM/H</small></div>
+            </div>
+            <div class="deck-challenges">
+              <div class="deck-kicker">DRIVER MILESTONES</div>
+              <div class="challenge-list" id="home-challenges-list"></div>
+            </div>
+          </div>
         </div>
       </div>
       <div class="home-footer">
@@ -441,6 +446,24 @@
           <div>
             <p class="eyebrow">SELECT MODE</p>
             <h2 class="screen-title">RACE <span class="accent">MODES</span></h2>
+          </div>
+        </div>
+        <div class="modes-setup-bar">
+          <div class="modes-setup-field">
+            <label for="mode-laps-select">SOLO LAPS</label>
+            <select id="mode-laps-select" class="input setting-input-sm">
+              <option value="2">2 Laps (Sprint)</option>
+              <option value="3" selected>3 Laps (Standard)</option>
+              <option value="5">5 Laps (Endurance)</option>
+            </select>
+          </div>
+          <div class="modes-setup-field">
+            <label for="mode-ai-diff">AI DIFFICULTY</label>
+            <select id="mode-ai-diff" class="input setting-input-sm">
+              <option value="rookie">Rookie</option>
+              <option value="pro" selected>Pro</option>
+              <option value="ace">Ace</option>
+            </select>
           </div>
         </div>
         <div class="mode-grid">
@@ -651,6 +674,21 @@
             </div>
           </div>
           <div class="garage-options">
+            <div class="garage-presets-bar">
+              <div class="garage-presets-head">
+                <h3 class="panel-heading" style="margin:0">QUICK STYLE PRESETS</h3>
+                <div class="garage-tune-actions">
+                  <button class="btn-secondary btn-small" id="btn-garage-max-tune">MAX TUNE</button>
+                  <button class="btn-ghost btn-small" id="btn-garage-reset-tune">RESET</button>
+                </div>
+              </div>
+              <div class="option-row" id="garage-presets" style="margin-bottom:8px">
+                <button class="opt-btn" data-style-preset="cyber">CYBER NEON</button>
+                <button class="opt-btn" data-style-preset="stealth">STEALTH</button>
+                <button class="opt-btn" data-style-preset="solar">SOLAR GOLD</button>
+                <button class="opt-btn" data-style-preset="plasma">PLASMA CHROME</button>
+              </div>
+            </div>
             <h3 class="panel-heading">CAR PAINT</h3>
             <div class="color-grid" id="color-grid">
               <button class="color-swatch" data-color="#ff3b5c" style="--sw:#ff3b5c"></button>
@@ -865,15 +903,10 @@
         <div class="settings-card">
           <div class="setting-row">
             <div class="setting-info">
-              <div class="setting-label">Graphics Quality</div>
-              <div class="setting-desc">Lower for smoother performance on mobile/low-end devices.</div>
+              <div class="setting-label">World, Graphics &amp; Weather</div>
+              <div class="setting-desc">Quality presets, 5 neon worlds, weather, time-of-day and adaptive FPS live in one dedicated dashboard.</div>
             </div>
-            <select id="set-quality" class="input setting-input">
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high" selected>High</option>
-              <option value="ultra">Ultra</option>
-            </select>
+            <button class="btn-secondary btn-small" id="btn-settings-to-graphics" data-screen="screen-graphics">OPEN WORLD &amp; GFX →</button>
           </div>
           <div class="setting-row">
             <div class="setting-info">
@@ -906,52 +939,10 @@
           </div>
           <div class="setting-row">
             <div class="setting-info">
-              <div class="setting-label">Adaptive Quality</div>
-              <div class="setting-desc">Automatically drops one quality step if frame rate stays low.</div>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" id="set-adaptive" checked />
-              <span class="toggle-ui"></span>
-            </label>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
               <div class="setting-label">Fullscreen</div>
               <div class="setting-desc">Use the browser's real Fullscreen API (also F in a race).</div>
             </div>
             <button class="btn-secondary btn-small" id="btn-fullscreen-settings" data-fullscreen-toggle aria-pressed="false">ENTER FULLSCREEN</button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <div class="setting-label">Environment</div>
-              <div class="setting-desc">Neon-futuristic world used for solo modes and room previews.</div>
-            </div>
-            <select id="set-env" class="input setting-input">
-              <option value="neon_city" selected>Neon Cyber City</option>
-              <option value="tech_highway">Futuristic Highway</option>
-              <option value="digital_circuit">Digital Night Circuit</option>
-              <option value="mountain_tech">Mountain Tech Road</option>
-              <option value="industrial_cyber">Industrial Cyber Track</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <div class="setting-label">Weather &amp; Skies</div>
-              <div class="setting-desc">Auto follows the environment; rain/storm add wet reflections.</div>
-            </div>
-            <select id="set-weather" class="input setting-input">
-              <option value="auto" selected>Auto</option>
-              <option value="clear">Clear</option>
-              <option value="rain">Rain</option>
-              <option value="storm">Storm</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <div class="setting-label">Time of Day</div>
-              <div class="setting-desc">Lock lighting from midnight (0) to noon (0.5) to midnight (1).</div>
-            </div>
-            <input type="range" id="set-tod" class="range-input" min="0" max="1" step="0.01" value="0.04" />
           </div>
           <div class="setting-row">
             <div class="setting-info">
@@ -1014,8 +1005,22 @@
               <span class="toggle-ui"></span>
             </label>
           </div>
+          <div class="controls-ref-box">
+            <div class="panel-heading" style="margin-bottom:10px">CONTROLS REFERENCE</div>
+            <div class="controls-ref-grid">
+              <span><kbd>WASD / Arrows</kbd> Drive</span>
+              <span><kbd>SHIFT</kbd> Nitro Boost</span>
+              <span><kbd>SPACE</kbd> Handbrake / Drift</span>
+              <span><kbd>C</kbd> Cycle Camera</span>
+              <span><kbd>+ / -</kbd> Camera Zoom</span>
+              <span><kbd>R</kbd> Reset Car to Track</span>
+              <span><kbd>M</kbd> Mute Audio</span>
+              <span><kbd>F</kbd> Fullscreen · <kbd>ESC</kbd> Pause</span>
+            </div>
+          </div>
           <div class="settings-actions">
             <button class="btn-primary" id="btn-save-settings">SAVE SETTINGS</button>
+            <button class="btn-ghost btn-small" id="btn-reset-settings">RESET DEFAULTS</button>
             <span class="settings-saved" id="settings-saved"></span>
           </div>
         </div>

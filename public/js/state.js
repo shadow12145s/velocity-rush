@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS = {
   environment: 'neon_city',
   weather: 'auto',       // auto | clear | rain | storm
   timeOfDay: null,       // null = automatic day/night cycle
+  soloLaps: 3,           // 2 | 3 | 5 for solo race modes
+  aiDifficulty: 'pro',   // rookie | pro | ace
   volume: 0.6,
   sfxVolume: 0.85,
   musicVolume: 0.35,
@@ -50,6 +52,8 @@ export const DEFAULT_LOCAL_STATS = {
   bestLapMs: null,
   bestDriftScore: 0,
   totalDriftScore: 0,
+  topSpeedKmh: 0,
+  achievements: {},
 };
 
 export function loadJSON(key, fallback) {

@@ -49,6 +49,7 @@ export class Network {
 
   connect() {
     if (this.socket) return this.socket;
+    if (typeof io !== 'function') return null;
     if (!this.roomCode) this.roomCode = readStoredRoom();
     this.socket = io({
       transports: ['websocket', 'polling'],

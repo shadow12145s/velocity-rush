@@ -113,6 +113,24 @@ export class CameraRig {
     return { position: cam.position.clone(), quaternion: cam.quaternion.clone(), fov: cam.fov };
   }
 
+  /** Immediately align camera to the current target without lerp lag (used on race start/reset). */
+  snap() {
+    const owner = this.owner;
+    if (!owner.camera || !owner.player) return;
+    const target = this.computeTarget();
+    if (owner.cameraTransition) owner.cameraTransition.active = false;
+    owner.camera.position.copy(target.position);
+    owner.camera.up.copy(target.up);
+    this._up2d = target.up.clone();
+    owner._lookAtCurrent = target.lookAt.clone();
+    owner.camera.lookAt(target.lookAt);
+    owner.camera.fov = target.fov;
+    owner.camera.updateProjectionMatrix();
+    if (owner.playerCar) {
+      owner.playerCar.visible = !(owner.cameraMode === 'fpv' || owner.cameraMode === 'hood');
+    }
+  }
+
   setMode(mode) {
     if (!CAMERA_MODES.includes(mode) || mode === this.owner.cameraMode) return false;
     this.owner.cameraTransition = {
