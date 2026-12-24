@@ -1,0 +1,111 @@
+/**
+ * Shared global state and helpers.
+ */
+export const STORAGE_KEYS = {
+  profile: 'vr_profile',
+  settings: 'vr_settings',
+  localStats: 'vr_local_stats',
+};
+
+export const DEFAULT_PROFILE = {
+  name: 'Racer',
+  carColor: '#00e5ff',
+  vehicleId: 'apex',
+  wheelStyle: 'spoke',
+  spoilerStyle: 'wing',
+};
+
+export const DEFAULT_SETTINGS = {
+  quality: 'high',       // low | medium | high | ultra
+  camera: '3d',          // 3d | fpv | hood | 2d
+  environment: 'neon_city',
+  weather: 'auto',       // auto | clear | rain | storm
+  timeOfDay: null,       // null = automatic day/night cycle
+  volume: 0.6,
+  sfxVolume: 0.85,
+  musicVolume: 0.35,
+  touch: false,          // force touch controls
+  sound: true,
+  minimap: true,
+  shake: true,
+};
+
+export const DEFAULT_LOCAL_STATS = {
+  races: 0,
+  wins: 0,
+  bestLapMs: null,
+  bestDriftScore: 0,
+  totalDriftScore: 0,
+};
+
+export function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return structuredClone(fallback);
+    const parsed = JSON.parse(raw);
+    return { ...structuredClone(fallback), ...parsed };
+  } catch {
+    return structuredClone(fallback);
+  }
+}
+
+export function saveJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage may be unavailable (private mode / quota); state stays in memory.
+  }
+}
+
+export const profile = loadJSON(STORAGE_KEYS.profile, DEFAULT_PROFILE);
+export const settings = loadJSON(STORAGE_KEYS.settings, DEFAULT_SETTINGS);
+export const localStats = loadJSON(STORAGE_KEYS.localStats, DEFAULT_LOCAL_STATS);
+
+export function saveProfile() { saveJSON(STORAGE_KEYS.profile, profile); }
+export function saveSettings() { saveJSON(STORAGE_KEYS.settings, settings); }
+export function saveLocalStats() { saveJSON(STORAGE_KEYS.localStats, localStats); }
+
+export function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+export function lerp(a, b, t) { return a + (b - a) * t; }
+
+export function formatTime(ms) {
+  if (ms == null || !isFinite(ms) || ms < 0) return '--:--.---';
+  const total = Math.floor(ms);
+  const minutes = Math.floor(total / 60000);
+  const seconds = Math.floor((total % 60000) / 1000);
+  const millis = total % 1000;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
+}
+
+export function formatTimeShort(ms) {
+  if (ms == null || !isFinite(ms) || ms < 0) return '--:--';
+  const total = Math.floor(ms);
+  const minutes = Math.floor(total / 60000);
+  const seconds = Math.floor((total % 60000) / 1000);
+  const millis = Math.floor((total % 1000) / 10);
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(2, '0')}`;
+}
+
+export function isTouchDevice() {
+  return (('ontouchstart' in window) || navigator.maxTouchPoints > 0);
+}
+
+export function uid() {
+  return 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+// Stable per-tab player id (sessionStorage) so multiple tabs are distinct racers,
+// while Socket.IO reconnects within the same tab keep the same identity.
+const PID_KEY = 'vr_player_id';
+let cachedPlayerId = null;
+export function getPlayerId() {
+  if (cachedPlayerId) return cachedPlayerId;
+  let id = null;
+  try { id = sessionStorage.getItem(PID_KEY); } catch {}
+  if (!id) {
+    id = uid();
+    try { sessionStorage.setItem(PID_KEY, id); } catch {}
+  }
+  cachedPlayerId = id;
+  return id;
+}

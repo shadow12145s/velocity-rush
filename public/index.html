@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0c10" />
+  <title>VELOCITY RUSH 3.0 — Neon Multiplayer Racing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Loading screen -->
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-inner">
+      <div class="loading-logo">
+        <span class="logo-mark">VR</span>
+        <div class="logo-text">
+          <div class="logo-title">VELOCITY <span class="accent">RUSH</span></div>
+          <div class="logo-sub">MULTIPLAYER RACING</div>
+        </div>
+      </div>
+      <div class="loading-bar-wrap">
+        <div class="loading-bar" id="loading-bar"></div>
+      </div>
+      <div class="loading-status" id="loading-status">Initializing engine...</div>
+      <div class="loading-tip" id="loading-tip">TIP: Use SHIFT for Nitro boost on straights.</div>
+    </div>
+  </div>
+
+  <!-- 3D canvas mount -->
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- In-game HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div class="hud-top-left">
+          <div class="race-mode-pill" id="hud-mode">MULTIPLAYER</div>
+          <div class="room-code-pill hidden" id="hud-room-code">ROOM: -----</div>
+          <div class="env-pill" id="hud-env">NEON CYBER CITY</div>
+          <div class="drift-pill hidden" id="hud-drift">
+            <span class="drift-label">DRIFT</span>
+            <span class="drift-score" id="hud-drift-score">0</span>
+            <span class="drift-combo" id="hud-drift-combo">x1.0</span>
+            <span class="drift-timer" id="hud-drift-timer"></span>
+          </div>
+        </div>
+        <div class="hud-top-center">
+          <div class="position-display">
+            <span class="position-label">POS</span>
+            <span class="position-value" id="hud-position">1</span>
+            <span class="position-total" id="hud-position-total">/1</span>
+          </div>
+        </div>
+        <div class="hud-top-right">
+          <div class="lap-display">
+            <span class="lap-label">LAP</span>
+            <span class="lap-value"><span id="hud-lap">0</span><span class="lap-sep">/</span><span id="hud-total-laps">3</span></span>
+          </div>
+          <div class="timer-display" id="hud-timer">00:00.000</div>
+        </div>
+      </div>
+
+      <div class="hud-left">
+        <div class="mini-map-wrap">
+          <div class="panel-title">TRACK MAP</div>
+          <canvas id="minimap" width="220" height="220"></canvas>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="standings-wrap">
+          <div class="panel-title">LIVE STANDINGS</div>
+          <div id="hud-standings" class="standings-list"></div>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="hud-bottom-left">
+          <div class="speedo">
+            <div class="speedo-ring">
+              <svg viewBox="0 0 120 120" class="speedo-svg">
+                <defs>
+                  <linearGradient id="speedGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" style="stop-color:#00f5d4;stop-opacity:1" />
+                    <stop offset="100%" style="stop-color:#ff3b5c;stop-opacity:1" />
+                  </linearGradient>
+                </defs>
+                <circle cx="60" cy="60" r="52" class="speedo-bg"/>
+                <circle cx="60" cy="60" r="52" class="speedo-fill" id="speedo-arc"/>
+              </svg>
+              <div class="speedo-inner">
+                <div class="speedo-value" id="hud-speed">0</div>
+                <div class="speedo-unit">KM/H</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="hud-bottom-center">
+          <div class="nitro-wrap">
+            <div class="nitro-label">RPM <span class="nitro-key" id="hud-rpm-pct">0%</span></div>
+            <div class="nitro-bar-bg rpm-bar-bg">
+              <div class="rpm-bar-fill" id="hud-rpm"></div>
+            </div>
+            <div class="nitro-label" style="margin-top:6px">NITRO <span class="nitro-key">[SHIFT]</span></div>
+            <div class="nitro-bar-bg">
+              <div class="nitro-bar-fill" id="hud-nitro"></div>
+              <div class="nitro-bar-glow" id="hud-nitro-glow"></div>
+            </div>
+            <div class="nitro-charges" id="hud-nitro-charges">
+              <span class="nitro-pip"></span>
+              <span class="nitro-pip"></span>
+              <span class="nitro-pip"></span>
+            </div>
+          </div>
+          <div class="camera-hint">Press <kbd>C</kbd> — <span id="hud-camera-label">3D CHASE</span></div>
+        </div>
+        <div class="hud-bottom-right">
+          <div class="gear-box">
+            <div class="gear-label">GEAR</div>
+            <div class="gear-value" id="hud-gear">N</div>
+          </div>
+          <div class="lap-times">
+            <div class="lap-time-row"><span>BEST LAP</span><span id="hud-best-lap">--:--.---</span></div>
+            <div class="lap-time-row"><span>LAST LAP</span><span id="hud-last-lap">--:--.---</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Countdown overlay -->
+      <div id="countdown-overlay" class="countdown-overlay hidden">
+        <div class="countdown-value" id="countdown-value">3</div>
+        <div class="countdown-text">GET READY</div>
+      </div>
+
+      <!-- Race message / wrong way etc -->
+      <div id="race-message" class="race-message hidden"></div>
+
+      <!-- Pause/menu button -->
+      <button id="btn-pause" class="hud-btn hud-btn-pause" aria-label="Pause">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="5" y="4" width="3" height="16" rx="1"/><rect x="12" y="4" width="3" height="16" rx="1"/></svg>
+      </button>
+    </div>
+
+    <!-- Mobile touch controls -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div class="touch-left">
+        <button class="touch-btn touch-steer" id="touch-left" aria-label="Steer left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button class="touch-btn touch-steer" id="touch-right" aria-label="Steer right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn touch-brake" id="touch-brake" aria-label="Brake">
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="7" width="14" height="10" rx="2"/></svg>
+          <span>BRAKE</span>
+        </button>
+        <button class="touch-btn touch-drift" id="touch-drift" aria-label="Drift handbrake">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16c3-8 9-11 16-9M4 16h5M4 16l2-5"/></svg>
+          <span>DRIFT</span>
+        </button>
+        <button class="touch-btn touch-gas" id="touch-gas" aria-label="Accelerate">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <span>GAS</span>
+        </button>
+        <button class="touch-btn touch-nitro" id="touch-nitro" aria-label="Nitro">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 10-12h-7z"/></svg>
+          <span>NITRO</span>
+        </button>
+        <button class="touch-btn touch-camera" id="touch-camera" aria-label="Switch camera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19V7l-7 5 7 5z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+          <span>VIEW</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rotate device prompt (mobile portrait) -->
+  <div id="rotate-prompt" class="rotate-prompt hidden">
+    <div class="rotate-icon">📱↻</div>
+    <div class="rotate-title">ROTATE TO LANDSCAPE</div>
+    <div class="rotate-sub">Velocity Rush is built for 16:9 landscape racing.</div>
+  </div>
+
+  <!-- Main Menu / Screens -->
+  <div id="menu-layer" class="menu-layer">
+    <div class="menu-bg">
+      <div class="menu-bg-grid"></div>
+      <div class="menu-bg-glow menu-bg-glow-a"></div>
+      <div class="menu-bg-glow menu-bg-glow-b"></div>
+    </div>
+
+    <header class="menu-header">
+      <div class="brand">
+        <div class="brand-mark">VR</div>
+        <div class="brand-name">VELOCITY <span class="accent">RUSH</span> <span class="brand-ver">3.0</span></div>
+      </div>
+      <div class="header-right">
+        <div class="connection-badge" id="connection-badge">
+          <span class="conn-dot"></span>
+          <span class="conn-text">OFFLINE</span>
+        </div>
+        <div class="player-chip" id="player-chip">
+          <span class="player-chip-label">DRIVER</span>
+          <span class="player-chip-name" id="player-chip-name">Racer</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- HOME SCREEN -->
+    <section id="screen-home" class="screen active">
+      <div class="home-layout">
+        <div class="home-hero">
+          <p class="eyebrow">VELOCITY RUSH 3.0 / NEON ARCADE RACING</p>
+          <h1 class="hero-title">
+            <span class="hero-line">OWN THE</span>
+            <span class="hero-line accent">NIGHT.</span>
+          </h1>
+          <p class="hero-copy">Premium neon-futuristic racing across five living environments. Four camera angles, five tunable machines, drift scoring, AI grids, and real 4-player online racing — all in your browser.</p>
+          <div class="hero-actions">
+            <button class="btn-primary" id="btn-play-solo">
+              <span class="btn-icon">▶</span>
+              <span class="btn-label">QUICK RACE</span>
+            </button>
+            <button class="btn-secondary" id="btn-play-multiplayer">
+              <span class="btn-icon">◈</span>
+              <span class="btn-label">QUICK MATCH</span>
+            </button>
+          </div>
+          <div class="hero-stats">
+            <div class="stat"><div class="stat-value">4</div><div class="stat-label">Camera Views</div></div>
+            <div class="stat"><div class="stat-value">4</div><div class="stat-label">Racers / Room</div></div>
+            <div class="stat"><div class="stat-value">5</div><div class="stat-label">Environments</div></div>
+            <div class="stat"><div class="stat-value">5</div><div class="stat-label">Vehicles</div></div>
+          </div>
+        </div>
+        <div class="home-menu">
+          <nav class="main-nav">
+            <button class="nav-item" data-screen="screen-modes">
+              <span class="nav-num">01</span>
+              <span class="nav-label">RACE MODES</span>
+              <span class="nav-desc">Single, Time Trial, Drift, Practice, AI</span>
+              <span class="nav-arrow">→</span>
+            </button>
+            <button class="nav-item" data-screen="screen-multiplayer">
+              <span class="nav-num">02</span>
+              <span class="nav-label">MULTIPLAYER</span>
+              <span class="nav-desc">Quick match, private rooms, room codes</span>
+              <span class="nav-arrow">→</span>
+            </button>
+            <button class="nav-item" data-screen="screen-garage">
+              <span class="nav-num">03</span>
+              <span class="nav-label">GARAGE</span>
+              <span class="nav-desc">5 vehicles, paint, wheels, spoilers</span>
+              <span class="nav-arrow">→</span>
+            </button>
+            <button class="nav-item" data-screen="screen-leaderboard">
+              <span class="nav-num">04</span>
+              <span class="nav-label">LEADERBOARD</span>
+              <span class="nav-desc">Global rankings & records</span>
+              <span class="nav-arrow">→</span>
+            </button>
+            <button class="nav-item" data-screen="screen-settings">
+              <span class="nav-num">05</span>
+              <span class="nav-label">SETTINGS</span>
+              <span class="nav-desc">Graphics, controls, audio</span>
+              <span class="nav-arrow">→</span>
+            </button>
+            <button class="nav-item" data-screen="screen-profile">
+              <span class="nav-num">06</span>
+              <span class="nav-label">PROFILE</span>
+              <span class="nav-desc">Driver name & stats</span>
+              <span class="nav-arrow">→</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+      <div class="home-footer">
+        <span>WASD / Arrows to drive</span>
+        <span class="dot"></span>
+        <span>SHIFT Nitro</span>
+        <span class="dot"></span>
+        <span>C Camera</span>
+        <span class="dot"></span>
+        <span>SPACE Handbrake</span>
+      </div>
+    </section>
+
+    <!-- RACE MODES -->
+    <section id="screen-modes" class="screen">
+      <div class="screen-inner">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">SELECT MODE</p>
+            <h2 class="screen-title">RACE <span class="accent">MODES</span></h2>
+          </div>
+        </div>
+        <div class="mode-grid">
+          <button class="mode-card" id="mode-single">
+            <div class="mode-icon">🏁</div>
+            <div class="mode-name">SINGLE PLAYER</div>
+            <p class="mode-desc">Race solo against the clock. Perfect your lines and chase the best lap.</p>
+            <div class="mode-tag">OFFLINE</div>
+          </button>
+          <button class="mode-card" id="mode-multiplayer">
+            <div class="mode-icon">⚡</div>
+            <div class="mode-name">ONLINE MULTIPLAYER</div>
+            <p class="mode-desc">Join a live room and race real players in real time.</p>
+            <div class="mode-tag mode-tag-live">LIVE</div>
+          </button>
+          <button class="mode-card" id="mode-quickmatch">
+            <div class="mode-icon">⚔</div>
+            <div class="mode-name">QUICK MATCH</div>
+            <p class="mode-desc">Instant matchmaking into a 4-player public race.</p>
+            <div class="mode-tag mode-tag-live">LIVE</div>
+          </button>
+          <button class="mode-card" id="mode-practice">
+            <div class="mode-icon">🎯</div>
+            <div class="mode-name">PRACTICE MODE</div>
+            <p class="mode-desc">No pressure. Learn the track, test handling, and master drifting.</p>
+            <div class="mode-tag">FREE DRIVE</div>
+          </button>
+          <button class="mode-card" id="mode-timetrial">
+            <div class="mode-icon">⏱</div>
+            <div class="mode-name">TIME TRIAL</div>
+            <p class="mode-desc">3 laps. Pure speed. Set your best total time and lap record.</p>
+            <div class="mode-tag">3 LAPS</div>
+          </button>
+          <button class="mode-card" id="mode-drift">
+            <div class="mode-icon">💨</div>
+            <div class="mode-name">DRIFT CHALLENGE</div>
+            <p class="mode-desc">90 seconds. Chain slides for massive combo scores. Beat your best!</p>
+            <div class="mode-tag">90 SEC</div>
+          </button>
+          <button class="mode-card" id="mode-airace">
+            <div class="mode-icon">🤖</div>
+            <div class="mode-name">AI RACING</div>
+            <p class="mode-desc">Race against Nova, Flux & Kilo. Adaptive AI on full circuits.</p>
+            <div class="mode-tag">3 LAPS</div>
+          </button>
+          <button class="mode-card" id="mode-private">
+            <div class="mode-icon">🔒</div>
+            <div class="mode-name">PRIVATE ROOM</div>
+            <p class="mode-desc">Create a private room and share the code with friends.</p>
+            <div class="mode-tag">INVITE ONLY</div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MULTIPLAYER LOBBY -->
+    <section id="screen-multiplayer" class="screen">
+      <div class="screen-inner">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">ONLINE RACING</p>
+            <h2 class="screen-title">MULTI<span class="accent">PLAYER</span></h2>
+          </div>
+        </div>
+        <div class="mp-layout">
+          <div class="mp-panel">
+            <h3 class="panel-heading">QUICK MATCH</h3>
+            <p class="mp-quick-copy">Auto-match into an open public room (up to 4 racers) or open a fresh one instantly.</p>
+            <button class="btn-primary btn-full" id="btn-quick-match">⚔ QUICK MATCH</button>
+            <div class="form-group">
+              <label for="mp-player-name">Driver Name</label>
+              <input id="mp-player-name" class="input" type="text" maxlength="16" placeholder="Your name" />
+            </div>
+            <div class="divider"><span>OR CREATE A ROOM</span></div>
+            <h3 class="panel-heading">CREATE ROOM</h3>
+            <div class="form-group">
+              <label for="mp-room-name">Room Name</label>
+              <input id="mp-room-name" class="input" type="text" maxlength="24" placeholder="My Race Room" />
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="mp-laps">Laps</label>
+                <select id="mp-laps" class="input">
+                  <option value="2">2 Laps</option>
+                  <option value="3" selected>3 Laps</option>
+                  <option value="5">5 Laps</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="mp-max">Max Players</label>
+                <select id="mp-max" class="input">
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4" selected>4</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="mp-environment">Environment</label>
+              <select id="mp-environment" class="input">
+                <option value="neon_city" selected>Neon Cyber City</option>
+                <option value="tech_highway">Futuristic Highway</option>
+                <option value="digital_circuit">Digital Night Circuit</option>
+                <option value="mountain_tech">Mountain Tech Road</option>
+                <option value="industrial_cyber">Industrial Cyber Track</option>
+              </select>
+            </div>
+            <div class="form-group form-check">
+              <label class="check-label">
+                <input type="checkbox" id="mp-private" />
+                <span class="check-ui"></span>
+                <span>Private room (code only)</span>
+              </label>
+            </div>
+            <button class="btn-primary btn-full" id="btn-create-room">CREATE & HOST</button>
+
+            <div class="divider"><span>OR JOIN BY CODE</span></div>
+            <div class="form-row">
+              <div class="form-group flex-1">
+                <label for="mp-code">Room Code</label>
+                <input id="mp-code" class="input input-code" type="text" maxlength="5" placeholder="ABCDE" />
+              </div>
+              <div class="form-group form-group-btn">
+                <button class="btn-secondary" id="btn-join-code">JOIN</button>
+              </div>
+            </div>
+            <p class="form-error" id="mp-error"></p>
+          </div>
+
+          <div class="mp-panel mp-panel-rooms">
+            <div class="panel-heading-row">
+              <h3 class="panel-heading">OPEN ROOMS</h3>
+              <button class="btn-ghost" id="btn-refresh-rooms">↻ REFRESH</button>
+            </div>
+            <div id="room-list" class="room-list">
+              <div class="empty-state">No open rooms. Create one!</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROOM LOBBY (waiting room) -->
+    <section id="screen-lobby" class="screen">
+      <div class="screen-inner screen-inner-narrow">
+        <div class="screen-top">
+          <button class="btn-back" id="btn-leave-room">← LEAVE ROOM</button>
+          <div>
+            <p class="eyebrow">RACE LOBBY</p>
+            <h2 class="screen-title">ROOM <span class="accent" id="lobby-room-code">-----</span></h2>
+          </div>
+        </div>
+        <div class="lobby-card">
+          <div class="lobby-meta">
+            <div><span class="meta-label">ROOM</span><span class="meta-value" id="lobby-room-name">-</span></div>
+            <div><span class="meta-label">MODE</span><span class="meta-value" id="lobby-room-mode">-</span></div>
+            <div><span class="meta-label">LAPS</span><span class="meta-value" id="lobby-room-laps">-</span></div>
+            <div><span class="meta-label">HOST</span><span class="meta-value" id="lobby-room-host">-</span></div>
+          </div>
+          <div class="lobby-share">
+            <span>Share code:</span>
+            <code id="lobby-code-copy" class="lobby-code-big">-----</code>
+            <button class="btn-ghost btn-small" id="btn-copy-code">COPY</button>
+          </div>
+          <div class="lobby-players">
+            <div class="panel-heading-row">
+              <h3 class="panel-heading">DRIVERS</h3>
+              <span class="lobby-count" id="lobby-count">0/4</span>
+            </div>
+            <div id="lobby-player-list" class="lobby-player-list"></div>
+          </div>
+          <p class="lobby-note" id="lobby-note">Ready up. Race starts when everyone is ready (or host starts).</p>
+          <div class="lobby-actions">
+            <button class="btn-secondary" id="btn-ready">READY UP</button>
+            <button class="btn-primary" id="btn-start-race">START RACE</button>
+          </div>
+          <p class="form-error" id="lobby-error"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- GARAGE -->
+    <section id="screen-garage" class="screen">
+      <div class="screen-inner screen-inner-narrow">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">CUSTOMIZE</p>
+            <h2 class="screen-title">GAR<span class="accent">AGE</span></h2>
+          </div>
+        </div>
+        <div class="garage-card">
+          <div class="garage-preview">
+            <div class="garage-3d-wrap">
+              <canvas id="garage-canvas"></canvas>
+              <div class="garage-3d-hint">DRAG TO ROTATE</div>
+            </div>
+            <div class="garage-car-name" id="garage-car-name">VR-01 <span class="accent">APEX</span></div>
+            <p class="garage-car-desc" id="garage-car-desc">Balanced circuit precision.</p>
+            <div class="vehicle-list" id="vehicle-list"></div>
+            <div class="garage-stats">
+              <div class="gstat"><span>TOP SPEED</span><div class="gbar"><div class="gbar-fill" id="stat-speed" style="width:78%"></div></div></div>
+              <div class="gstat"><span>ACCELERATION</span><div class="gbar"><div class="gbar-fill" id="stat-accel" style="width:72%"></div></div></div>
+              <div class="gstat"><span>HANDLING</span><div class="gbar"><div class="gbar-fill" id="stat-handling" style="width:84%"></div></div></div>
+              <div class="gstat"><span>NITRO</span><div class="gbar"><div class="gbar-fill" id="stat-nitro" style="width:70%"></div></div></div>
+            </div>
+          </div>
+          <div class="garage-options">
+            <h3 class="panel-heading">CAR PAINT</h3>
+            <div class="color-grid" id="color-grid">
+              <button class="color-swatch" data-color="#ff3b5c" style="--sw:#ff3b5c"></button>
+              <button class="color-swatch" data-color="#2b8cff" style="--sw:#2b8cff"></button>
+              <button class="color-swatch" data-color="#00f5d4" style="--sw:#00f5d4"></button>
+              <button class="color-swatch" data-color="#ffb02e" style="--sw:#ffb02e"></button>
+              <button class="color-swatch" data-color="#a86bff" style="--sw:#a86bff"></button>
+              <button class="color-swatch" data-color="#00e5ff" style="--sw:#00e5ff"></button>
+              <button class="color-swatch" data-color="#ff2bd6" style="--sw:#ff2bd6"></button>
+              <button class="color-swatch" data-color="#e8f8ff" style="--sw:#e8f8ff"></button>
+            </div>
+            <h3 class="panel-heading">WHEELS</h3>
+            <div class="option-row" id="wheel-options">
+              <button class="opt-btn" data-wheel="spoke">SPOKE</button>
+              <button class="opt-btn" data-wheel="turbine">TURBINE</button>
+              <button class="opt-btn" data-wheel="disc">DISC</button>
+            </div>
+            <h3 class="panel-heading">SPOILER</h3>
+            <div class="option-row" id="spoiler-options">
+              <button class="opt-btn" data-spoiler="none">NONE</button>
+              <button class="opt-btn" data-spoiler="lip">LIP</button>
+              <button class="opt-btn" data-spoiler="wing">WING</button>
+            </div>
+            <div class="garage-stats-text" id="garage-stats-text"></div>
+            <p class="garage-note">Vehicle, paint, wheels and spoiler are saved to your profile and used in every race and on the leaderboard.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEADERBOARD -->
+    <section id="screen-leaderboard" class="screen">
+      <div class="screen-inner">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">GLOBAL RANKINGS</p>
+            <h2 class="screen-title">LEADER<span class="accent">BOARD</span></h2>
+          </div>
+          <button class="btn-ghost screen-top-action" id="btn-refresh-leaderboard">↻ REFRESH</button>
+        </div>
+        <div class="lb-layout">
+          <div class="lb-panel">
+            <h3 class="panel-heading">TOP DRIVERS</h3>
+            <div class="lb-table-wrap">
+              <table class="lb-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>DRIVER</th>
+                    <th>WINS</th>
+                    <th>RACES</th>
+                    <th>BEST TIME</th>
+                    <th>BEST LAP</th>
+                  </tr>
+                </thead>
+                <tbody id="lb-top-body">
+                  <tr><td colspan="6" class="empty-cell">Loading...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="lb-panel">
+            <h3 class="panel-heading">XP RANKING</h3>
+            <div class="lb-table-wrap">
+              <table class="lb-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>DRIVER</th>
+                    <th>LEVEL</th>
+                    <th>XP</th>
+                    <th>WINS</th>
+                  </tr>
+                </thead>
+                <tbody id="lb-xp-body">
+                  <tr><td colspan="5" class="empty-cell">No XP ranking yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="lb-panel">
+            <h3 class="panel-heading">RECENT RACES</h3>
+            <div class="lb-table-wrap">
+              <table class="lb-table">
+                <thead>
+                  <tr>
+                    <th>DRIVER</th>
+                    <th>POS</th>
+                    <th>TIME</th>
+                    <th>BEST LAP</th>
+                    <th>MODE</th>
+                  </tr>
+                </thead>
+                <tbody id="lb-recent-body">
+                  <tr><td colspan="5" class="empty-cell">No races yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="screen-settings" class="screen">
+      <div class="screen-inner screen-inner-narrow">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">CONFIGURE</p>
+            <h2 class="screen-title">SET<span class="accent">TINGS</span></h2>
+          </div>
+        </div>
+        <div class="settings-card">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Graphics Quality</div>
+              <div class="setting-desc">Lower for smoother performance on mobile/low-end devices.</div>
+            </div>
+            <select id="set-quality" class="input setting-input">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high" selected>High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Camera Mode</div>
+              <div class="setting-desc">Default camera when a race starts.</div>
+            </div>
+            <select id="set-camera" class="input setting-input">
+              <option value="3d" selected>3D Chase</option>
+              <option value="fpv">Cockpit (FPV)</option>
+              <option value="hood">Hood Cam</option>
+              <option value="2d">2D Top-Down</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Environment</div>
+              <div class="setting-desc">Neon-futuristic world used for solo modes and room previews.</div>
+            </div>
+            <select id="set-env" class="input setting-input">
+              <option value="neon_city" selected>Neon Cyber City</option>
+              <option value="tech_highway">Futuristic Highway</option>
+              <option value="digital_circuit">Digital Night Circuit</option>
+              <option value="mountain_tech">Mountain Tech Road</option>
+              <option value="industrial_cyber">Industrial Cyber Track</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Weather &amp; Skies</div>
+              <div class="setting-desc">Auto follows the environment; rain/storm add wet reflections.</div>
+            </div>
+            <select id="set-weather" class="input setting-input">
+              <option value="auto" selected>Auto</option>
+              <option value="clear">Clear</option>
+              <option value="rain">Rain</option>
+              <option value="storm">Storm</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Time of Day</div>
+              <div class="setting-desc">Lock lighting from midnight (0) to noon (0.5) to midnight (1).</div>
+            </div>
+            <input type="range" id="set-tod" class="range-input" min="0" max="1" step="0.01" value="0.04" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Master Volume</div>
+              <div class="setting-desc">Overall game audio output.</div>
+            </div>
+            <input type="range" id="set-volume" class="range-input" min="0" max="1" step="0.05" value="0.6" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">SFX Volume</div>
+              <div class="setting-desc">Engine, tires, nitro, collisions and UI sounds.</div>
+            </div>
+            <input type="range" id="set-sfx" class="range-input" min="0" max="1" step="0.05" value="0.85" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Music Volume</div>
+              <div class="setting-desc">Ambient synthwave loop (starts after first interaction).</div>
+            </div>
+            <input type="range" id="set-music" class="range-input" min="0" max="1" step="0.05" value="0.35" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Show Touch Controls</div>
+              <div class="setting-desc">Force on-screen controls (auto-detected on mobile).</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-touch" />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Sound Effects</div>
+              <div class="setting-desc">Engine and UI sounds (synthesized, no downloads).</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-sound" checked />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Show Mini-map</div>
+              <div class="setting-desc">Toggle the track mini-map in HUD.</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-minimap" checked />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">Camera Shake</div>
+              <div class="setting-desc">Subtle speed/collision feedback in 3D view.</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="set-shake" checked />
+              <span class="toggle-ui"></span>
+            </label>
+          </div>
+          <div class="settings-actions">
+            <button class="btn-primary" id="btn-save-settings">SAVE SETTINGS</button>
+            <span class="settings-saved" id="settings-saved"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROFILE -->
+    <section id="screen-profile" class="screen">
+      <div class="screen-inner screen-inner-narrow">
+        <div class="screen-top">
+          <button class="btn-back" data-back="screen-home">← BACK</button>
+          <div>
+            <p class="eyebrow">DRIVER PROFILE</p>
+            <h2 class="screen-title">PRO<span class="accent">FILE</span></h2>
+          </div>
+        </div>
+        <div class="profile-card">
+          <div class="profile-avatar">
+            <div class="profile-avatar-inner" id="profile-avatar">R</div>
+          </div>
+          <div class="form-group">
+            <label for="profile-name">Driver Name</label>
+            <input id="profile-name" class="input" type="text" maxlength="16" placeholder="Your name" />
+          </div>
+          <p class="profile-hint">This name appears in multiplayer rooms and on the leaderboard.</p>
+          <div class="profile-xp">
+            <div class="profile-xp-head">
+              <span class="profile-level" id="profile-level">LV 1</span>
+              <span class="profile-xp-value" id="profile-xp">0 XP</span>
+            </div>
+            <div class="profile-xp-bar"><div class="profile-xp-fill" id="profile-xp-fill"></div></div>
+            <div class="profile-xp-note" id="profile-xp-note">Persistent stats load when online.</div>
+          </div>
+          <div class="profile-stats">
+            <div class="profile-stat"><div class="profile-stat-value" id="profile-races">0</div><div class="profile-stat-label">Races</div></div>
+            <div class="profile-stat"><div class="profile-stat-value" id="profile-wins">0</div><div class="profile-stat-label">Wins</div></div>
+            <div class="profile-stat"><div class="profile-stat-value" id="profile-podiums">0</div><div class="profile-stat-label">Podiums</div></div>
+            <div class="profile-stat"><div class="profile-stat-value" id="profile-drift">0</div><div class="profile-stat-label">Drift Points</div></div>
+            <div class="profile-stat"><div class="profile-stat-value" id="profile-best">--:--.---</div><div class="profile-stat-label">Best Lap</div></div>
+            <div class="profile-stat"><div class="profile-stat-value" id="profile-best-total">--:--.---</div><div class="profile-stat-label">Best Race</div></div>
+          </div>
+          <button class="btn-primary" id="btn-save-profile">SAVE PROFILE</button>
+          <span class="settings-saved" id="profile-saved"></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- RESULTS OVERLAY -->
+  <div id="results-overlay" class="results-overlay hidden">
+      <div class="results-card">
+        <p class="eyebrow">RACE COMPLETE</p>
+        <h2 class="results-title" id="results-title">FINISH</h2>
+        <div class="results-podium" id="results-podium"></div>
+        <div class="results-rewards" id="results-rewards">
+          <div class="reward-item"><span class="reward-label">XP EARNED</span><span class="reward-value" id="results-xp">+0</span></div>
+          <div class="reward-item"><span class="reward-label">LEVEL</span><span class="reward-value" id="results-level">LV 1</span></div>
+          <div class="reward-item"><span class="reward-label">DRIFT SCORE</span><span class="reward-value" id="results-drift">0</span></div>
+          <div class="reward-item"><span class="reward-label">RACE TIME</span><span class="reward-value" id="results-time">--:--.---</span></div>
+        </div>
+        <div class="results-table-wrap">
+          <table class="lb-table results-table">
+            <thead>
+              <tr>
+                <th>POS</th>
+                <th>DRIVER</th>
+                <th>TOTAL TIME</th>
+                <th>BEST LAP</th>
+              </tr>
+            </thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
+        <div class="results-actions">
+          <button class="btn-primary" id="btn-results-rematch">REMATCH / RESTART</button>
+          <button class="btn-secondary" id="btn-results-lobby">BACK TO MENU</button>
+        </div>
+        <p class="results-note" id="results-note"></p>
+      </div>
+    </div>
+
+    <!-- PAUSE OVERLAY -->
+    <div id="pause-overlay" class="pause-overlay hidden">
+      <div class="pause-card">
+        <p class="eyebrow">RACE PAUSED</p>
+        <h2 class="pause-title">PAUSED</h2>
+        <div class="pause-actions">
+          <button class="btn-primary" id="btn-resume">RESUME</button>
+          <button class="btn-secondary" id="btn-restart-race">RESTART RACE</button>
+          <button class="btn-ghost btn-ghost-light" id="btn-quit-race">QUIT TO MENU</button>
+        </div>
+        <div class="pause-mode-note" id="pause-mode-note">Race paused — timer and car are frozen.</div>
+        <div class="pause-hint">
+          <p><kbd>WASD</kbd> / Arrows drive · <kbd>SHIFT</kbd> Nitro · <kbd>SPACE</kbd> Handbrake · <kbd>C</kbd> Camera · <kbd>ESC</kbd> Resume</p>
+        </div>
+      </div>
+    </div>
+
+  <!-- Scripts -->
+  <script src="/shared/config.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

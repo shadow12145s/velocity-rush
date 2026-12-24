@@ -1,0 +1,10 @@
+node_modules/
+data/
+*.db
+*.sqlite
+*.log
+.DS_Store
+npm-debug.log*
+.env
+.env.*
+/data/user/0/ai.antigem/files/usr/tmp/
