@@ -509,25 +509,28 @@ function updateFullscreenUi(isFs) {
     if (btn.id === 'btn-fullscreen-pause') btn.textContent = isFs ? 'EXIT FULLSCREEN' : 'TOGGLE FULLSCREEN';
   });
 
-  // Resize chain: immediate RAF + two setTimeout fallbacks. Fullscreen
-  // transitions complete asynchronously on some browsers (especially mobile),
-  // so a single RAF may measure stale dimensions. Each stage re-measures
-  // the canvas and re-renders to guarantee the renderer buffer matches.
-  function doResize() {
-    state.game?.resize?.();
+  // Resize chain: immediate RAF + multiple setTimeout fallbacks. Fullscreen
+  // transitions complete asynchronously on some browsers (especially mobile
+  // Android Chrome), so a single RAF may measure stale dimensions. Each stage
+  // re-measures the canvas and re-renders; the final stages force a resize
+  // to recover from a cached stale size.
+  function doResize(force = false) {
+    state.game?.resize?.(force);
     state.game?.render?.();
     try { state.garage?.resize?.(); } catch { /* garage not created yet */ }
   }
-  requestAnimationFrame(doResize);
-  setTimeout(doResize, 100);
-  setTimeout(doResize, 400);
+  requestAnimationFrame(() => doResize(false));
+  setTimeout(() => doResize(false), 100);
+  setTimeout(() => doResize(false), 400);
+  setTimeout(() => doResize(true), 800);
+  setTimeout(() => doResize(true), 1600);
 }
 
 function setupFullscreen() {
   state.fullscreen = createFullscreenController({
     doc: document,
     win: window,
-    root: document.documentElement,
+    root: document.body,
     onChange: updateFullscreenUi,
     onError: (message) => showFsToast(message),
   });

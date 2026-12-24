@@ -147,6 +147,8 @@ export class GaragePreview {
 
   resize() {
     if (!this.renderer || !this.camera || !this.canvas) return;
+    const gl = this.renderer.getContext && this.renderer.getContext();
+    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return;
     const w = this.canvas.clientWidth || 320;
     const h = this.canvas.clientHeight || 220;
     this.renderer.setSize(w, h, false);

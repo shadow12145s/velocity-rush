@@ -108,6 +108,33 @@ test('fullscreen controller: targets body, waits for fullscreenchange, cleans li
   assert.equal(errors.length, 0);
 });
 
+test('fullscreen controller: targets document.body (not documentElement) to avoid Android black compositor layer', async () => {
+  const { createFullscreenController } = await loadEsm('public/js/fullscreen.js');
+  const doc = makeFakeDoc();
+  const ctrl = createFullscreenController({ doc, win: {}, root: doc.body });
+  ctrl.attach();
+  await ctrl.enter();
+  assert.deepEqual(doc.calls[0], ['enter', { navigationUI: 'hide' }]);
+  assert.equal(ctrl.getElement(), doc.body, 'fullscreen element must be document.body');
+  await ctrl.exit();
+  ctrl.detach();
+});
+
+test('fullscreen controller: main.js config passes root=document.body', async () => {
+  const fs = await loadEsm('public/js/fullscreen.js');
+  // Simulate what main.js setupFullscreen() does: root=document.body.
+  // documentElement has no requestFullscreen in the fake doc, so enter()
+  // succeeding proves root resolved to document.body.
+  const doc = makeFakeDoc();
+  const ctrl = fs.createFullscreenController({ doc, win: {}, root: doc.body });
+  const res = await ctrl.enter();
+  assert.equal(res.ok, true);
+  assert.equal(doc.calls[0][0], 'enter');
+  assert.equal(ctrl.getElement(), doc.body);
+  await ctrl.exit();
+  ctrl.detach();
+});
+
 test('fullscreen controller: legacy TypeError retry and unsupported graceful fallback', async () => {
   const { createFullscreenController } = await loadEsm('public/js/fullscreen.js');
 

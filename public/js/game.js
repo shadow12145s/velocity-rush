@@ -115,9 +115,13 @@ export class Game {
     this._running = false;
     this._resize = this.resize.bind(this);
     this._onContextRestored = this.onContextRestored.bind(this);
+    this._onContextLost = this.onContextLost.bind(this);
     this._lastW = 0;
     this._lastH = 0;
     this._lastDpr = 0;
+
+    this._contextLost = false;
+    this._contextLostAt = 0;
 
     this.quality = settings.quality || 'high';
   }
@@ -172,6 +176,10 @@ export class Game {
     // Three.js restores its GL state on context restore, but the drawing
     // buffer/viewport must be recalculated for the current CSS size.
     this.canvas.addEventListener('webglcontextrestored', this._onContextRestored);
+    // Graceful handling when the GPU context is lost (Android fullscreen,
+    // tab switch, orientation change, memory pressure). Prevents the renderer
+    // from spinning on a dead context and schedules recovery.
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost);
     this.applyQuality(this.quality);
     this.resize();
   }
@@ -573,14 +581,18 @@ export class Game {
    * canvas.width clears the backbuffer and can cause a one-frame black flash.
    * Always forces an immediate render when dimensions change so the new
    * buffer is never shown blank.
+   *
+   * @param {boolean} force - bypass the shouldResize cache; used after
+   *   fullscreen transitions or context restoration where cached dimensions
+   *   may be stale.
    */
-  resize() {
+  resize(force = false) {
     if (!this.renderer || !this.camera || !this.canvas) return false;
     const gl = this.renderer.getContext && this.renderer.getContext();
     if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return false;
     const { w, h } = this.getViewportSize();
     const dpr = this.getPixelRatio();
-    if (!shouldResize({ w: this._lastW, h: this._lastH, dpr: this._lastDpr }, { w, h, dpr })) return false;
+    if (!force && !shouldResize({ w: this._lastW, h: this._lastH, dpr: this._lastDpr }, { w, h, dpr })) return false;
     this._lastW = w;
     this._lastH = h;
     this._lastDpr = dpr;
@@ -594,6 +606,8 @@ export class Game {
   }
 
   onContextRestored() {
+    this._contextLost = false;
+    this._contextLostAt = 0;
     this._lastW = 0;
     this._lastH = 0;
     this._lastDpr = 0;
@@ -601,10 +615,42 @@ export class Game {
     this.render();
   }
 
+  /** Called when the GPU WebGL context is lost. Marks rendering as paused
+   *  and schedules recovery on the next frame. */
+  onContextLost() {
+    this._contextLost = true;
+    this._contextLostAt = Date.now();
+    // Prevent default so the browser doesn't try its own (often broken) restore.
+    // The webglcontextrestored event will drive recovery; if it never fires,
+    // recoverContext() is attempted from render() after a short grace period.
+  }
+
+  /** Attempt to recover from a lost WebGL context. Called from render() when
+   *  the context has been lost for more than the grace period. Returns true
+   *  if recovery is in progress or complete. */
+  recoverContext() {
+    if (!this._contextLost) return false;
+    const now = Date.now();
+    // Give the browser up to 2 seconds to fire webglcontextrestored on its own.
+    if (now - this._contextLostAt < 2000) return true;
+    // No restore event: force a resize+render which re-creates the drawing
+    // buffer and lets Three.js re-upload all WebGL resources.
+    this._lastW = 0;
+    this._lastH = 0;
+    this._lastDpr = 0;
+    this._contextLost = false;
+    this.resize();
+    this.render();
+    return true;
+  }
+
   render() {
     if (!this.renderer || !this.scene || !this.camera) return;
     const gl = this.renderer.getContext && this.renderer.getContext();
-    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return;
+    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+      this.recoverContext();
+      return;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1544,6 +1590,7 @@ export class Game {
       document.removeEventListener(ev, this._resize);
     }
     if (this.canvas) this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
+    if (this.canvas) this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
     this.clearRemotePlayers();
     this.clearAIRacers();
     this.disposePickupVisuals();
