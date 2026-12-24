@@ -194,7 +194,17 @@ function setupNavigation() {
 }
 
 function setupMenuActions() {
-  $('btn-play-solo').addEventListener('click', () => { sfxUi(); startSolo('single'); });
+  $('btn-play-solo').addEventListener('click', () => {
+    sfxUi();
+    if (!state.game) {
+      showStartupError('Game engine failed to initialize. WebGL may not be supported on this device.');
+      return;
+    }
+    startSolo('single').catch((err) => {
+      console.error('startSolo failed:', err);
+      showStartupError(err && err.message ? err.message : 'Failed to start the race.');
+    });
+  });
   $('btn-play-multiplayer').addEventListener('click', () => { sfxUi(); quickMatch(); });
 
   $('mode-single').addEventListener('click', () => { sfxUi(); startSolo('single'); });
@@ -1264,6 +1274,10 @@ function exitToLobbyAfterRace() {
 /* ---------- Game start / end ---------- */
 /* ---------- Game start / end ---------- */
 async function startSolo(mode) {
+  if (!state.game) {
+    showStartupError('Game engine failed to initialize. WebGL may not be supported on this device.');
+    return;
+  }
   // Show a VISIBLE loading screen immediately when PLAY NOW is clicked.
   // It must NOT be hidden until the first frame has actually rendered.
   if (ui.loading) {
