@@ -387,7 +387,7 @@ test('changing graphics quality rebuilds scenery/barriers live, disposes the old
     assert.ok(ultraMeshes > lowMeshes, `ultra has more scenery/barriers than low (${ultraMeshes} > ${lowMeshes})`);
     assert.equal(game.renderer.shadowMap.enabled, true);
     assert.equal(pixelRatio, 2);
-    assert.equal(game.scene.fog.far, 800);
+    assert.equal(game.scene.fog.far, 900);
 
     // Applying the same quality again is a no-op (no rebuild).
     const current = game.trackGroup;

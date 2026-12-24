@@ -1,8 +1,23 @@
-# VELOCITY RUSH 4.0 — Ultimate Futuristic Racing
+# VELOCITY RUSH 5.1 — Next-Gen Futuristic Racing
 
 A browser-based, dark-futuristic neon arcade racing game built with **Three.js/WebGL**, **Node.js/Express**, **Socket.IO** and **SQLite**. Ten hand-built vehicles across six classes, five living environments, four camera modes (3D chase, FPV cockpit, hood, 2D top-down), full garage customization and performance tuning, drift scoring, AI grids, real 4-player online multiplayer, persistent XP/levels and a global leaderboard.
 
 ---
+
+
+## 5.1 Visual and performance refresh
+
+- Higher-detail High/Ultra world density, particle density and shadow resolution.
+- ACES filmic tone mapping for a richer highlight and neon-light response.
+- Balanced 1.5x pixel-ratio cap on 4 GB Android devices to preserve clarity without overloading memory.
+- WebGL stencil buffer disabled to reduce framebuffer memory use.
+
+## 5.0 UI refresh
+
+- Premium next-gen cyan/electric-blue visual pass across the main menu and navigation.
+- New featured-machine showroom card with a CSS-rendered Apex GT silhouette and direct Garage shortcut.
+- Refined glass panels, neon focus/hover states, buttons, and mobile sizing.
+- Existing race engine, controls, modes, garage systems, multiplayer protocol and saved profile format are preserved.
 
 ## 0. VELOCITY RUSH 4.0 Upgrade (current release)
 
@@ -515,3 +530,12 @@ Audit result: the Multiplayer menu, lobby UI, Socket.IO server and 4-player prot
 | Finish race and leaderboard | 4P test: three finish + one DNF; standings, XP/stats rows, leaderboard top/recent; rematch prunes ghost; freed slot rejoin | Pass |
 
 Manual real-browser/phone verification (4 human tabs on LAN, touch/HUD visuals, audio, WebGL FPS) still requires a browser and is listed as unverified in §14.
+
+
+## VELOCITY RUSH 6.0 — Horizon Visual Update
+
+- Procedural road surface texture upgraded to 512×512 and denser asphalt grain. Texture is generated in-browser, keeping the download archive compact.
+- Wet-road material response has stronger smoothness and metallic response for richer night-racing reflections.
+- ACES filmic rendering and adaptive 4 GB Android pixel-ratio limits are retained from 5.1.
+- High/Ultra presets use denser scenery and atmospheric particles; Medium remains available for lower-power devices.
+- No external high-resolution texture pack is bundled, so the game remains lightweight.

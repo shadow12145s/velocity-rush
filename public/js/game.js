@@ -184,20 +184,27 @@ export class Game {
 
       // --- Low-end Android optimizations ---
       const preset = GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high;
-      const isLowEnd = preset.pixelRatioCap <= 1.25 || navigator.deviceMemory <= 4;
+      const deviceMemory = Number(navigator.deviceMemory || 4);
+      const isLowEnd = preset.pixelRatioCap <= 1.25 || deviceMemory <= 3;
+      const isMidRange = deviceMemory <= 4;
       const antialias = isLowEnd ? false : preset.antialias;
-      const dprCap = isLowEnd ? 1.25 : preset.pixelRatioCap;
+      // Keep 4 GB Android phones crisp without forcing desktop-sized framebuffers.
+      const dprCap = isLowEnd ? 1.1 : (isMidRange ? Math.min(preset.pixelRatioCap, 1.5) : preset.pixelRatioCap);
 
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         antialias,
         powerPreference: 'high-performance',
+        stencil: false,
+        depth: true,
       });
       this.renderer.setPixelRatio(this.getPixelRatio(dprCap));
       this.renderer.setSize(w, h, false);
-      this.renderer.shadowMap.enabled = isLowEnd ? false : preset.shadows;
+      this.renderer.shadowMap.enabled = !isLowEnd && preset.shadows;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.12;
 
       this.setupLights();
       this.trackGroup = buildTrackGroup(this.scene, this.quality, this._worldOptions());

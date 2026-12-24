@@ -17,8 +17,8 @@
   const GRAPHICS_PRESETS = {
     low:    { pixelRatioCap: 1,    shadows: false, shadowMapSize: 512,  sceneryScale: 0.35, particleScale: 0.25, fogFar: 450, antialias: false },
     medium: { pixelRatioCap: 1.5,  shadows: true,  shadowMapSize: 1024, sceneryScale: 0.65, particleScale: 0.55, fogFar: 600, antialias: true },
-    high:   { pixelRatioCap: 2,    shadows: true,  shadowMapSize: 1024, sceneryScale: 1,    particleScale: 1,    fogFar: 700, antialias: true },
-    ultra:  { pixelRatioCap: 2.25, shadows: true,  shadowMapSize: 2048, sceneryScale: 1.35, particleScale: 1.5,  fogFar: 800, antialias: true },
+    high:   { pixelRatioCap: 2,    shadows: true,  shadowMapSize: 1536, sceneryScale: 1.12, particleScale: 1.12, fogFar: 760, antialias: true },
+    ultra:  { pixelRatioCap: 2.25, shadows: true,  shadowMapSize: 2048, sceneryScale: 1.45, particleScale: 1.6,  fogFar: 900, antialias: true },
   };
 
   // The default vehicle ("apex") reproduces the tuned v1 handling so existing

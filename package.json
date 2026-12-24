@@ -1,7 +1,7 @@
 {
   "name": "velocity-rush",
-  "version": "4.0.0",
-  "description": "VELOCITY RUSH 4.0 — neon-futuristic 3D/2D browser racing with 4-player online multiplayer",
+  "version": "6.0.0",
+  "description": "VELOCITY RUSH 6.0 \u2014 cinematic street and horizon racing, procedural high-detail visuals, adaptive mobile performance",
   "main": "server/index.js",
   "type": "commonjs",
   "scripts": {

@@ -165,7 +165,7 @@ test('4.0 UI: bottom navigation, quick tiles, collection, graphics and decals ar
   for (const id of ['hud-cur-lap', 'decal-options', 'garage-categories', 'collection-grid', 'collection-categories', 'graphics-presets', 'graphics-envs', 'btn-save-graphics']) {
     assert.ok(html.includes(`id="${id}"`), `missing UI element #${id}`);
   }
-  assert.ok(html.includes('VELOCITY RUSH 4.0') && !html.includes('VELOCITY RUSH 3.0'));
+  assert.ok(html.includes('VELOCITY RUSH 5.1') && !html.includes('VELOCITY RUSH 3.0'));
   assert.ok(css.includes('.bottom-nav') && css.includes('backdrop-filter'), 'responsive bottom nav + glassmorphism CSS');
   assert.ok(js.includes('bottom-nav-item[data-screen]') && js.includes('setupGamepad'), 'navigation & gamepad wired');
 });
