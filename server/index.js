@@ -23,7 +23,9 @@ const io = new Server(server, {
 });
 
 app.use(express.json());
-app.use('/shared', express.static(path.join(__dirname, '..', 'shared')));
+app.use('/shared', express.static(path.join(__dirname, '..', 'shared'), { maxAge: '1h' }));
+app.use('/audio', express.static(path.join(__dirname, '..', 'public', 'audio'), { maxAge: '7d' }));
+app.use('/vendor', express.static(path.join(__dirname, '..', 'public', 'vendor'), { maxAge: '7d' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 /* ---------------- REST API ---------------- */
@@ -122,7 +124,7 @@ app.post('/api/solo-result', (req, res) => {
       finished: true,
     }], { carId, environment });
     const leaderboard = getLeaderboard();
-    io.emit('leaderboard:data', leaderboard);
+    io.to('lobby').emit('leaderboard:data', leaderboard);
     res.json({ ok: true, leaderboard, stats: getPlayerStats(playerId, name) });
   } catch (e) {
     console.error('solo result error', e);
@@ -194,7 +196,7 @@ function scheduleRoomCleanup(code, delay) {
     if (connected.length > 0) return;
 
     if (room.state === 'lobby' || room.players.size === 0) {
-      if (room.countdownTimer) clearInterval(room.countdownTimer);
+      if (room.countdownTimer) { clearInterval(room.countdownTimer); room.countdownTimer = null; }
       rooms.delete(code);
       broadcastRoomList();
       console.log(`[room] cleaned up empty room ${code}`);
@@ -313,7 +315,9 @@ function endRace(room) {
   emitRoomState(room);
   broadcastRoomList();
   try {
-    io.to(room.code).emit('leaderboard:data', getLeaderboard());
+    const lb = getLeaderboard();
+    io.to(room.code).emit('leaderboard:data', lb);
+    io.to('lobby').emit('leaderboard:data', lb);
   } catch (e) {
     console.error('Failed to broadcast leaderboard', e);
   }
@@ -431,11 +435,18 @@ io.on('connection', (socket) => {
   socket.data.playerId = null;
   socket.data.name = 'Racer';
   socket.data._rate = { updateWindow: 0, updateCount: 0, roomWindow: 0, roomCount: 0 };
-  // Cap incoming socket payload size to protect the ~512 MB Render budget.
+  // Cap incoming socket payload size (strings AND JSON objects/arrays) to protect low-RAM instances.
   socket.use((packet, next) => {
     const payload = packet[1];
-    // Drop oversized packets silently (no unhandled 'error' event on socket).
-    if (typeof payload === 'string' && payload.length > 8192) return;
+    if (payload != null) {
+      let size = 0;
+      if (typeof payload === 'string') size = payload.length;
+      else if (Buffer.isBuffer(payload)) size = payload.length;
+      else {
+        try { size = JSON.stringify(payload).length; } catch { return; }
+      }
+      if (size > 8192) return;
+    }
     next();
   });
   const allowRoomEvent = () => {

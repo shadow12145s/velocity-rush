@@ -70,13 +70,17 @@ export class AIRacer {
     let targetProgress = s.progress + lookAhead;
     const look = this.getPointAtProgress(targetProgress);
     const px = -Math.cos(look.heading), pz = Math.sin(look.heading);
-    // Lane offset + subtle avoidance of nearby cars
+    // Lane offset + track-aligned lateral avoidance of nearby cars
     let laneOffset = this.lane;
     const others = [ctx.player, ...Array.from((ctx.remoteCars || []).values()).map(r => r.state || r.target)];
     for (const other of others) {
       if (!other || other.id === s.id || !Number.isFinite(other.x)) continue;
       const dx = s.x - other.x, dz = s.z - other.z;
-      if (dx * dx + dz * dz < 64) laneOffset += (s.x - other.x) * 0.04;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 0.01 && d2 < 64) {
+        const latSep = dx * px + dz * pz;
+        laneOffset += Math.sign(latSep || 1) * (1 - Math.sqrt(d2) / 8) * 3.2;
+      }
     }
     laneOffset = clamp(laneOffset, -8, 8);
     const tx = look.x + px * laneOffset;

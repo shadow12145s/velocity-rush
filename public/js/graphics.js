@@ -154,6 +154,7 @@ export class PlanarReflector {
     this.virtualCamera = null;
     this._target = new THREE.Vector3();
     this._up = new THREE.Vector3();
+    this._frame = 0;
     this._enabled = this.size > 0 && wetness > 0.08;
     if (this._enabled) this._init(width, depth);
   }
@@ -269,6 +270,9 @@ export class PlanarReflector {
       this.mesh.position.z = followPos.z;
     }
     this.material.uniforms.uTime.value += dt;
+    // Update mirror pass every 2nd frame on medium quality to save mobile GPU bandwidth.
+    this._frame = (this._frame + 1) % 2;
+    if (this.quality === 'medium' && this._frame === 1) return;
 
     // Reflect camera across horizontal plane y = planeY
     const vcam = this.virtualCamera;
@@ -642,16 +646,16 @@ export class ColorGradingPipeline {
     }
   }
 
-  render(scene, camera, nitroActive = false) {
+  render(scene, camera, nitroActive = false, dt = 0.016) {
     if (!this.renderer || !scene || !camera) return;
     if (!this.enabled || !this.rt || !this.material) {
       this.renderer.render(scene, camera);
       return;
     }
     const u = this.material.uniforms;
-    u.uTime.value += 0.016;
+    u.uTime.value += dt;
     const targetNitro = nitroActive ? 1.0 : 0.0;
-    u.uNitro.value += (targetNitro - u.uNitro.value) * 0.18;
+    u.uNitro.value += (targetNitro - u.uNitro.value) * Math.min(1, dt * 11);
 
     // Render 3D scene to offscreen target, then grade onto screen
     this.renderer.setRenderTarget(this.rt);

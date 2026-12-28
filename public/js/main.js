@@ -84,30 +84,38 @@ const MODE_LABELS = {
 };
 
 async function boot() {
+  state._firstFrameRendered = false;
+  if (state.game) {
+    try { state.game.dispose(); } catch { /* ignore */ }
+    state.game = null;
+  }
   if (!VEHICLES[profile.vehicleId]) profile.vehicleId = 'apex';
   if (!profile._lastVehicleId) profile._lastVehicleId = profile.vehicleId;
   state.garageVehicleId = profile.vehicleId;
   syncProfileUI();
   syncSettingsUI();
   syncHomeCommandDeck();
-  setupNavigation();
-  setupMenuActions();
-  setupLobbyActions();
-  setupSettingsActions();
-  setupGarage();
-  setupCollection();
-  setupGraphics();
-  setupProfileActions();
-  setupResultsActions();
-  setupPauseActions();
-  setupTouchControls();
-  setupKeyboard();
-  setupGamepad();
-  setupFullscreen();
-  setupNetworkHandlers();
-  setupStartupErrorHandlers();
-  setupCanvasErrorHandlers();
-  setupGlobalErrorHandlers();
+  if (!state._listenersBound) {
+    state._listenersBound = true;
+    setupNavigation();
+    setupMenuActions();
+    setupLobbyActions();
+    setupSettingsActions();
+    setupGarage();
+    setupCollection();
+    setupGraphics();
+    setupProfileActions();
+    setupResultsActions();
+    setupPauseActions();
+    setupTouchControls();
+    setupKeyboard();
+    setupGamepad();
+    setupFullscreen();
+    setupNetworkHandlers();
+    setupStartupErrorHandlers();
+    setupCanvasErrorHandlers();
+    setupGlobalErrorHandlers();
+  }
 
   setLoading(10, 'Loading track geometry...');
   await loadTrack();
@@ -1727,6 +1735,7 @@ function resumeRace() {
       const pausedFor = Date.now() - (state._pauseStartedAt || Date.now());
       state.game.raceStartAt += pausedFor;
       if (state.game.player.lapStartMs) state.game.player.lapStartMs += pausedFor;
+      if (state.game.driftEndAt) state.game.driftEndAt += pausedFor;
     }
   }
 }
@@ -2177,8 +2186,18 @@ function setupGamepad() {
       showRaceMessage(`ZOOM ${z.toFixed(2)}x`, 650);
     }
   };
+  let active = true;
   raf = requestAnimationFrame(poll);
-  window.addEventListener('pagehide', () => cancelAnimationFrame(raf), { once: true });
+  window.addEventListener('pagehide', () => {
+    active = false;
+    cancelAnimationFrame(raf);
+  });
+  window.addEventListener('pageshow', () => {
+    if (!active) {
+      active = true;
+      raf = requestAnimationFrame(poll);
+    }
+  });
 }
 
 /* ---------- Touch controls ---------- */

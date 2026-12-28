@@ -110,15 +110,16 @@ const upsertStats = db.prepare(`
 
 const topLeaderboardStmt = db.prepare(`
   SELECT
-    player_name,
+    player_id,
+    MAX(player_name) as player_name,
     MIN(total_time_ms) as best_total_ms,
     MIN(best_lap_ms) as best_lap_ms,
     COUNT(*) as races,
     SUM(CASE WHEN position = 1 AND finished = 1 THEN 1 ELSE 0 END) as wins,
-    (SELECT r2.car_color FROM race_results r2 WHERE r2.player_name = race_results.player_name ORDER BY r2.id DESC LIMIT 1) as car_color
+    (SELECT r2.car_color FROM race_results r2 WHERE r2.player_id = race_results.player_id ORDER BY r2.id DESC LIMIT 1) as car_color
   FROM race_results
   WHERE laps_completed > 0 AND finished = 1
-  GROUP BY player_name
+  GROUP BY player_id
   ORDER BY wins DESC, best_total_ms ASC
   LIMIT 20
 `);
@@ -137,8 +138,12 @@ const xpRankStmt = db.prepare(`
   LIMIT 20
 `);
 
-const playerStatsStmt = db.prepare(`
-  SELECT * FROM player_stats WHERE player_id = ? OR player_name = ? ORDER BY updated_at DESC LIMIT 1
+const playerStatsByIdStmt = db.prepare(`
+  SELECT * FROM player_stats WHERE player_id = ? LIMIT 1
+`);
+
+const playerStatsByNameStmt = db.prepare(`
+  SELECT * FROM player_stats WHERE player_name = ? ORDER BY updated_at DESC LIMIT 1
 `);
 
 function saveRaceResults(roomCode, mode, results, meta = {}) {
@@ -219,7 +224,12 @@ function getLeaderboard() {
 }
 
 function getPlayerStats(playerId, name) {
-  const row = playerStatsStmt.get(String(playerId || ''), String(name || ''));
+  const pid = String(playerId || '').trim();
+  let row = pid ? playerStatsByIdStmt.get(pid) : null;
+  if (!row && !pid) {
+    const clean = String(name || '').trim();
+    if (clean) row = playerStatsByNameStmt.get(clean);
+  }
   if (!row) return null;
   return { ...row, level: CONFIG.levelForXp(row.xp) };
 }

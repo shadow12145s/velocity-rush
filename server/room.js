@@ -269,7 +269,7 @@ class Room {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const heading = Number.isFinite(Number(data.heading)) ? Number(data.heading) : p.heading;
     const speed = Number.isFinite(Number(data.speed))
-      ? Math.max(0, Math.min(220, Number(data.speed)))
+      ? Math.max(0, Math.min(MAX_PLAUSIBLE_SPEED, Number(data.speed)))
       : p.speed;
     const nitroActive = !!data.nitroActive;
 
@@ -298,10 +298,12 @@ class Room {
     if (Number.isFinite(Number(data.mass))) {
       p.mass = Math.max(800, Math.min(2200, Number(data.mass)));
     }
-    // Validate drift score growth against elapsed time so clients cannot farm XP.
+    // Validate drift score growth against elapsed time AND require forward motion so parked clients cannot farm XP.
     const reportedDrift = Math.max(0, Math.min(500000, Number(data.driftScore) || 0));
-    const maxGain = 1400 * dt;
-    p.driftScore = Math.min(reportedDrift, p.driftScore + maxGain);
+    if (moved > 1.5 && speed > 10) {
+      const maxGain = 1400 * dt;
+      p.driftScore = Math.min(reportedDrift, p.driftScore + maxGain);
+    }
     p.lastUpdate = now;
 
     const prevProgress = p.progress;

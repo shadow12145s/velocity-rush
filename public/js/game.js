@@ -95,6 +95,8 @@ export class Game {
     this.volumetricFog = null;
     this.colorGrading = null;
     this._isLowEnd = false;
+    this._followPos = { x: 0, z: 0 };
+    this._lastFrameDt = 0.016;
     this.driftScore = 0;
     this.driftCombo = 1;
     this.driftEndAt = null;
@@ -162,6 +164,11 @@ export class Game {
       gl.clear(gl.COLOR_BUFFER_BIT);
     } catch {
       return false;
+    } finally {
+      try {
+        const ext = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+      } catch { /* ignore */ }
     }
     return true;
   }
@@ -610,7 +617,6 @@ export class Game {
     this._nitroSoundActive = false;
     this._wallHitCooldown = 0;
     this._carHitCooldown = 0;
-    this._prevProgress = null;
     this._lookAtCurrent = null;
     this.cameraTransition = { active: false, from: null, toMode: null, t: 0, duration: 0.8 };
     this.resetPickups();
@@ -684,8 +690,9 @@ export class Game {
       if (!this._running) return;
       if (!this._menuSuspended) {
         const dt = Math.min(0.05, this.clock.getDelta());
+        this._lastFrameDt = dt;
         this.update(dt);
-        this.render();
+        this.render(dt);
         this._samplePerformance(dt);
       }
       this._raf = requestAnimationFrame(loop);
@@ -804,22 +811,27 @@ export class Game {
     return true;
   }
 
-  render() {
+  render(dt = this._lastFrameDt || 0.016) {
     if (!this.renderer || !this.scene || !this.camera) return;
     const gl = this.renderer.getContext && this.renderer.getContext();
     if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) {
       this.recoverContext();
       return;
     }
-    const followPos = this.player ? { x: this.player.x, z: this.player.z } : null;
+    let followPos = null;
+    if (this.player) {
+      this._followPos.x = this.player.x;
+      this._followPos.z = this.player.z;
+      followPos = this._followPos;
+    }
     if (this.planarReflector && this.planarReflector.isActive()) {
-      this.planarReflector.update(this.renderer, this.scene, this.camera, 0.016, followPos);
+      this.planarReflector.update(this.renderer, this.scene, this.camera, dt, followPos);
     }
     if (this.volumetricFog) {
-      this.volumetricFog.update(0.016, followPos);
+      this.volumetricFog.update(dt, followPos);
     }
     if (this.colorGrading) {
-      this.colorGrading.render(this.scene, this.camera, !!(this.player && this.player.nitroActive));
+      this.colorGrading.render(this.scene, this.camera, !!(this.player && this.player.nitroActive), dt);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -1719,11 +1731,12 @@ export class Game {
         list.push({
           id: ai.id, name: ai.name, position: 0, lap: ai.state.lap,
           totalLaps: this.totalLaps, finished: ai.state.finished,
+          finishTimeMs: ai.state.finishTimeMs || 0,
           color: ai.state.carColor, isMe: false, _progress: ai.state.progress || 0,
         });
       }
       list.sort((a, b) => {
-        if (a.finished && b.finished) return 0;
+        if (a.finished && b.finished) return (a.finishTimeMs || 0) - (b.finishTimeMs || 0);
         if (a.finished) return -1;
         if (b.finished) return 1;
         if (b.lap !== a.lap) return b.lap - a.lap;
