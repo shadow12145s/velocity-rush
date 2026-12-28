@@ -478,6 +478,8 @@ function setupGraphics() {
       const btn = e.target.closest('[data-preset]');
       if (!btn) return;
       settings.quality = btn.dataset.preset;
+      // Lock the user's explicit preset so adaptive downgrade won't override it.
+      settings.adaptiveQuality = false;
       saveSettings();
       applySettingsToGame();
       syncGraphicsUI();
@@ -531,7 +533,7 @@ function syncGraphicsUI() {
     $('gfx-tod-value').textContent = Number(tod.value).toFixed(2);
   }
   if ($('gfx-weather')) $('gfx-weather').value = settings.weather || 'auto';
-  if ($('gfx-adaptive')) $('gfx-adaptive').checked = settings.adaptiveQuality !== false;
+  if ($('gfx-adaptive')) $('gfx-adaptive').checked = !!settings.adaptiveQuality;
 }
 
 /* ---------- Profile / Settings ---------- */
@@ -808,9 +810,10 @@ function setupFullscreen() {
   state.fullscreen = createFullscreenController({
     doc: document,
     win: window,
-    // Fullscreen the game surface itself so canvas, HUD, overlays and touch
-    // controls share one fullscreen compositing layer on Android Chrome.
-    root: document.getElementById('game-root') || document.body,
+    // Fullscreen document.body so #game-root, #menu-layer (Home/Lobby showroom,
+    // pause, settings, results, exit buttons) and touch controls all share the
+    // same fullscreen top layer.
+    root: document.body,
     onChange: updateFullscreenUi,
     onError: (message) => showFsToast(message),
   });
@@ -832,10 +835,8 @@ function setupFullscreen() {
 
 function handleAdaptiveQuality(quality) {
   if (!quality) return;
-  settings.quality = quality;
-  saveSettings();
-  syncSettingsUI();
-  showRaceMessage(`ADAPTIVE QUALITY: ${String(quality).toUpperCase()}`, 1800);
+  // Never overwrite the user's saved quality preset; adjust only for this session.
+  showRaceMessage(`AUTO QUALITY (TEMP): ${String(quality).toUpperCase()}`, 1800);
 }
 
 /* ---------- Garage ---------- */
@@ -1820,6 +1821,8 @@ function updateHud(data) {
   $('hud-nitro').style.transform = `scaleX(${nitroRatio})`;
   const nitroGlow = $('hud-nitro-glow');
   if (nitroGlow) nitroGlow.style.opacity = String(data.nitroActive ? 1 : 0.35 + nitroRatio * 0.45);
+  const touchNitroBtn = $('touch-nitro');
+  if (touchNitroBtn) touchNitroBtn.classList.toggle('active', !!(data.nitroActive || state.game?._nitroLatched));
   ui.hud.classList.toggle('nitro-empty', nitroRatio <= 0.001);
   const pips = $$('#hud-nitro-charges .nitro-pip');
   const charges = Math.ceil(nitroRatio * 3);
@@ -2078,7 +2081,7 @@ function setupKeyboard() {
         state.game?.setInput('brake', true); break;
       case 'ShiftLeft':
       case 'ShiftRight':
-        state.game?.setInput('nitro', true); break;
+        state.game?.toggleNitro(); break;
       case 'KeyC':
         if (state.inGame && state.game) {
           state.game.toggleCameraMode();
@@ -2127,7 +2130,6 @@ function setupKeyboard() {
       case 'ArrowLeft': case 'KeyA': state.game?.setInput('left', false); break;
       case 'ArrowRight': case 'KeyD': state.game?.setInput('right', false); break;
       case 'Space': state.game?.setInput('brake', false); break;
-      case 'ShiftLeft': case 'ShiftRight': state.game?.setInput('nitro', false); break;
     }
   }, { passive: true });
 }
@@ -2136,11 +2138,13 @@ function setupKeyboard() {
 function setupGamepad() {
   const held = new Set();
   let prevEdges = {};
+  let prevGamepadNitro = false;
   let raf = 0;
   let lastIdlePoll = 0;
 
   const clearHeld = () => {
     held.clear();
+    prevGamepadNitro = false;
     state.game?.clearInput();
   };
   window.addEventListener('blur', clearHeld);
@@ -2168,6 +2172,11 @@ function setupGamepad() {
     const data = readGamepadInput(active);
     if (!data) return;
     for (const [key, down] of Object.entries(data.inputs)) {
+      if (key === 'nitro') {
+        if (down && !prevGamepadNitro) state.game.toggleNitro();
+        prevGamepadNitro = !!down;
+        continue;
+      }
       if (down) { held.add(key); state.game.setInput(key, true); }
       else if (held.has(key)) { held.delete(key); state.game.setInput(key, false); }
     }
@@ -2212,7 +2221,7 @@ function setupTouchControls() {
   bindTouchButton($('touch-gas'), 'up');
   bindTouchButton($('touch-brake'), 'down');
   bindTouchButton($('touch-drift'), 'brake');
-  bindTouchButton($('touch-nitro'), 'nitro');
+  bindNitroToggleButton($('touch-nitro'));
 
   const camBtn = $('touch-camera');
   if (camBtn) {
@@ -2256,6 +2265,35 @@ function setupTouchControls() {
   updateTouchControlsVisibility();
   window.addEventListener('resize', updateTouchControlsVisibility);
   window.addEventListener('orientationchange', updateTouchControlsVisibility);
+}
+
+function bindNitroToggleButton(el) {
+  if (!el) return;
+  let activePointer = null;
+  const press = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    if (activePointer != null) return;
+    activePointer = e.pointerId;
+    const on = !!state.game?.toggleNitro();
+    el.classList.toggle('active', on);
+    unlockAudio();
+    try { el.setPointerCapture?.(e.pointerId); } catch { /* older browsers */ }
+  };
+  const release = (e) => {
+    if (activePointer != null && e && e.pointerId != null && e.pointerId !== activePointer) return;
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    activePointer = null;
+    try {
+      if (e && e.pointerId != null && el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    } catch { /* ignore */ }
+  };
+  el.addEventListener('pointerdown', press);
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('lostpointercapture', release);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 }
 
 function bindTouchButton(el, inputKeys) {

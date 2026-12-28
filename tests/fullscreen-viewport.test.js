@@ -124,17 +124,16 @@ test('fullscreen controller: uses the supplied game surface as fullscreen root',
   ctrl.detach();
 });
 
-test('fullscreen controller: main.js config passes the game root', async () => {
-  const fs = await loadEsm('public/js/fullscreen.js');
-  // Simulate main.js setupFullscreen() using #game-root.
+test('fullscreen controller: main.js targets document.body so menu/pause overlays stay visible', async () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'public/js/main.js'), 'utf8');
+  assert.match(mainSrc, /root:\s*document\.body\b/, 'setupFullscreen() must fullscreen document.body so #menu-layer overlays stay visible');
+  const fsMod = await loadEsm('public/js/fullscreen.js');
   const doc = makeFakeDoc();
-  const gameRoot = {};
-  gameRoot.requestFullscreen = (opts) => { doc.calls.push(['enter', opts]); doc.fullscreenElement = gameRoot; return Promise.resolve(); };
-  const ctrl = fs.createFullscreenController({ doc, win: {}, root: gameRoot });
+  const ctrl = fsMod.createFullscreenController({ doc, win: {}, root: doc.body });
   const res = await ctrl.enter();
   assert.equal(res.ok, true);
   assert.equal(doc.calls[0][0], 'enter');
-  assert.equal(ctrl.getElement(), gameRoot);
+  assert.equal(ctrl.getElement(), doc.body);
   await ctrl.exit();
   ctrl.detach();
 });

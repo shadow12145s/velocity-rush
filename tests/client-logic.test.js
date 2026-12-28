@@ -756,3 +756,64 @@ test('network client: offline requests fail fast without buffering and leave cle
   assert.equal(timedOut.ok, false);
   assert.match(timedOut.error, /did not respond|connection/i);
 });
+
+test('one-tap nitro toggle: latches on, toggles off, disarms on empty, and clears on clearInput', () => {
+  const { game } = makeGame();
+  game.nitro = 10;
+  game.player.speed = 25;
+  game.input.up = true;
+
+  assert.equal(game.toggleNitro(), true);
+  assert.equal(game.input.nitro, true);
+  assert.equal(game._nitroLatched, true);
+
+  // Second tap cancels immediately
+  assert.equal(game.toggleNitro(), false);
+  assert.equal(game.input.nitro, false);
+  assert.equal(game._nitroLatched, false);
+
+  // Tap again, drive until depleted -> auto-disarms cleanly
+  assert.equal(game.toggleNitro(), true);
+  for (let i = 0; i < 60 && game._nitroLatched; i++) {
+    game.updateCarPhysics(1 / 60, true);
+  }
+  assert.equal(game._nitroLatched, false, 'nitro latch must clear when tank empties');
+  assert.equal(game.input.nitro, false);
+
+  // Refusing to arm when tank is completely empty
+  game.nitro = 0;
+  assert.equal(game.toggleNitro(), false);
+  assert.equal(game._nitroLatched, false);
+
+  // clearInput always disarms latch
+  game.nitro = 100;
+  game.toggleNitro();
+  assert.equal(game._nitroLatched, true);
+  game.clearInput();
+  assert.equal(game._nitroLatched, false);
+  assert.equal(game.input.nitro, false);
+});
+
+test('graphics preset lock: adaptiveQuality defaults off and applyQuality updates _isLowEnd cleanly', () => {
+  assert.equal(stateMod.DEFAULT_SETTINGS.adaptiveQuality, false);
+  const { game } = makeGame();
+  const hadWindow = 'window' in globalThis;
+  const prevWindow = globalThis.window;
+  globalThis.window = { devicePixelRatio: 2, innerWidth: 1280, innerHeight: 720 };
+  try {
+    game.renderer = {
+      setPixelRatio() {},
+      setSize() {},
+      shadowMap: { enabled: false },
+    };
+    game.sun = { castShadow: false, shadow: { mapSize: { x: 512, y: 512, set(x, y) { this.x = x; this.y = y; } }, map: null } };
+    game.applyQuality('low');
+    assert.equal(game._isLowEnd, true);
+    assert.equal(game.renderer.shadowMap.enabled, false);
+    game.applyQuality('ultra');
+    assert.equal(game._isLowEnd, false);
+    assert.equal(game.renderer.shadowMap.enabled, true);
+  } finally {
+    if (hadWindow) globalThis.window = prevWindow; else delete globalThis.window;
+  }
+});

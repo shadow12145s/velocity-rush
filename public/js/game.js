@@ -81,6 +81,7 @@ export class Game {
     this.nitroRechargeRate = 10;
     this.nitroDrainRate = 34;
     this.nitroCooldown = 0;
+    this._nitroLatched = false;
 
     this.physics = new VehiclePhysics(profile.vehicleId || 'apex');
     this.vehicle = null;
@@ -201,15 +202,13 @@ export class Game {
       this.camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 1500);
       this.camera.position.set(0, 20, -30);
 
-      // --- Low-end Android optimizations ---
+      // Respect the user's selected graphics preset directly instead of forcing
+      // low-end fallbacks based on navigator.deviceMemory.
       const preset = GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high;
-      const deviceMemory = Number(navigator.deviceMemory || 4);
-      const isLowEnd = preset.pixelRatioCap <= 1.25 || deviceMemory <= 3;
+      const isLowEnd = this.quality === 'low';
       this._isLowEnd = isLowEnd;
-      const isMidRange = deviceMemory <= 4;
-      const antialias = isLowEnd ? false : preset.antialias;
-      // Keep 4 GB Android phones crisp without forcing desktop-sized framebuffers.
-      const dprCap = isLowEnd ? 1.1 : (isMidRange ? Math.min(preset.pixelRatioCap, 1.5) : preset.pixelRatioCap);
+      const antialias = preset.antialias;
+      const dprCap = preset.pixelRatioCap;
 
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
@@ -315,6 +314,7 @@ export class Game {
   applyQuality(quality) {
     const changed = quality !== this.quality;
     this.quality = quality;
+    this._isLowEnd = quality === 'low';
     const preset = GRAPHICS_PRESETS[quality] || GRAPHICS_PRESETS.high;
     if (!this.renderer) return;
     this._lastDpr = 0;
@@ -716,7 +716,7 @@ export class Game {
     const fps = perf.frames / perf.acc;
     perf.acc = 0;
     perf.frames = 0;
-    if (settings.adaptiveQuality === false) { perf.slowWindows = 0; return; }
+    if (!settings.adaptiveQuality) { perf.slowWindows = 0; return; }
     const order = ['low', 'medium', 'high', 'ultra'];
     const idx = order.indexOf(this.quality);
     if (fps < 42 && idx > 0) {
@@ -878,9 +878,22 @@ export class Game {
   // ----- Input -----
   setInput(key, value) {
     if (key in this.input) this.input[key] = value;
+    if (key === 'nitro' && !value) this._nitroLatched = false;
+  }
+
+  /** One-tap nitro toggle: stays armed/active until tapped again or depleted. */
+  toggleNitro() {
+    if (!this._nitroLatched && this.nitro <= 0) {
+      if (settings.sound) sfxEmpty();
+      return false;
+    }
+    this._nitroLatched = !this._nitroLatched;
+    this.input.nitro = this._nitroLatched;
+    return this._nitroLatched;
   }
 
   clearInput() {
+    this._nitroLatched = false;
     for (const k of Object.keys(this.input)) this.input[k] = false;
   }
 
@@ -946,6 +959,11 @@ export class Game {
       this._handleCollision(events.carImpact, 'car', events.carNormal, events.collisionX, events.collisionZ);
     }
     if (events.nitroStart && settings.sound) sfxNitro();
+    if (events.nitroEmpty && p._nitroDepleted && this._nitroLatched) {
+      // One-tap boost stops cleanly when the tank hits empty (no auto-retrigger loop).
+      this._nitroLatched = false;
+      this.input.nitro = false;
+    }
     if (events.nitroEmpty && settings.sound) {
       const now = performance.now();
       if (now - this._lastEmptySfxAt > 900) {

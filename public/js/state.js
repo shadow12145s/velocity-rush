@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS = {
   camera: '3d',          // 3d | fpv | hood | 2d
   cameraZoom: 1,         // 0.75..1.5, 1 = default framing
   cameraRotate2d: false, // rotate top-down view with the car
-  adaptiveQuality: true, // drop quality a step if frame rate stays low
+  adaptiveQuality: false, // opt-in only: keep user's selected preset locked
   environment: 'neon_city',
   weather: 'auto',       // auto | clear | rain | storm
   timeOfDay: null,       // null = automatic day/night cycle
