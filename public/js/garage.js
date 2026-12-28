@@ -1,6 +1,7 @@
 import * as THREE from '/vendor/three.module.js';
 import { getVehicle, VEHICLE_LIST } from './config.js';
 import { createCarMesh, disposeCarMesh } from './car.js';
+import { buildProceduralHDRI, PlanarReflector, ColorGradingPipeline } from './graphics.js';
 
 /**
  * VELOCITY RUSH 4.0 Garage 3D preview.
@@ -38,7 +39,9 @@ export class GaragePreview {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.18;
+      this.renderer.toneMappingExposure = 1.16;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch (e) {
       console.warn('Garage WebGL unavailable', e);
       this.renderer = null;
@@ -47,14 +50,29 @@ export class GaragePreview {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x04121b);
     this.scene.fog = new THREE.FogExp2(0x04131c, 0.032);
+    this.hdri = buildProceduralHDRI(this.renderer, {
+      palette: { skyTop: 0x040b18, skyHorizon: 0x0b2236, sun: 0xc2f6ff, neonPrimary: 0x00f0ff, neonSecondary: 0xff2bd6, hemiGround: 0x06101b },
+    }, 'showroom');
+    if (this.hdri) this.scene.environment = this.hdri.texture;
     this.camera = new THREE.PerspectiveCamera(42, 16 / 10, 0.1, 200);
     this.camera.position.set(1.8, 1.55, 6.4);
     this.camera.lookAt(-0.35, 0.72, 0);
 
-    // Cyberpunk showroom lighting (cyan key + magenta bounce + warm back accent)
-    this.scene.add(new THREE.HemisphereLight(0x88f0ff, 0x06101b, 1.35));
-    const key = new THREE.DirectionalLight(0xc2f6ff, 2.35);
+    // Cyberpunk showroom lighting (cyan key + magenta bounce + warm back accent + soft shadow)
+    this.scene.add(new THREE.HemisphereLight(0x88f0ff, 0x06101b, 1.25));
+    const key = new THREE.DirectionalLight(0xc2f6ff, 2.45);
     key.position.set(4.5, 8.5, 6.5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 1;
+    key.shadow.camera.far = 24;
+    key.shadow.camera.left = -6;
+    key.shadow.camera.right = 6;
+    key.shadow.camera.top = 6;
+    key.shadow.camera.bottom = -6;
+    key.shadow.bias = -0.0005;
+    key.shadow.normalBias = 0.025;
+    key.shadow.radius = 3.5;
     this.scene.add(key);
     const rimCyan = new THREE.PointLight(0x00f0ff, 28, 28, 1.8);
     rimCyan.position.set(-5.5, 2.6, 3.2);
@@ -66,14 +84,24 @@ export class GaragePreview {
     warmBack.position.set(-2.5, 2.8, -6.5);
     this.scene.add(warmBack);
 
-    // Reflective showroom floor + cyan/magenta radial light pools
+    // Reflective showroom floor + cyan/magenta radial light pools + real planar reflection
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(42, 42),
-      new THREE.MeshStandardMaterial({ color: 0x071822, roughness: 0.24, metalness: 0.78 })
+      new THREE.MeshPhysicalMaterial({ color: 0x071822, roughness: 0.18, metalness: 0.84, clearcoat: 0.9, clearcoatRoughness: 0.1, envMapIntensity: 1.5 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.14;
+    floor.receiveShadow = true;
     this.scene.add(floor);
+    this.planarReflector = new PlanarReflector({
+      quality: 'medium',
+      planeY: -0.128,
+      wetness: 0.75,
+      width: 28,
+      depth: 28,
+    });
+    if (this.planarReflector.mesh) this.scene.add(this.planarReflector.mesh);
+    this.colorGrading = new ColorGradingPipeline(this.renderer, 'medium', 'neon_city');
 
     const poolMatCyan = new THREE.MeshBasicMaterial({
       color: 0x00e5ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -96,6 +124,7 @@ export class GaragePreview {
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x0a212c, roughness: 0.38, metalness: 0.65 });
     const deck = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.14, 7.6), deckMat);
     deck.position.y = -0.07;
+    deck.receiveShadow = true;
     deckGroup.add(deck);
     const edgeCyan = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
     const edgeMag = new THREE.MeshBasicMaterial({ color: 0xff2bd6 });
@@ -247,6 +276,7 @@ export class GaragePreview {
     const w = this.canvas.clientWidth || 320;
     const h = this.canvas.clientHeight || 220;
     this.renderer.setSize(w, h, false);
+    if (this.colorGrading) this.colorGrading.resize(w, h, this.renderer.getPixelRatio ? this.renderer.getPixelRatio() : 1);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -280,7 +310,11 @@ export class GaragePreview {
         this.camera.position.z = 8.6;
         this.camera.lookAt(0, 0.85, 0);
       }
-      this.renderer.render(this.scene, this.camera);
+      if (this.planarReflector && this.planarReflector.isActive()) {
+        this.planarReflector.update(this.renderer, this.scene, this.camera, 0.016, null);
+      }
+      if (this.colorGrading) this.colorGrading.render(this.scene, this.camera, false);
+      else this.renderer.render(this.scene, this.camera);
       this._raf = requestAnimationFrame(loop);
     };
     this._raf = requestAnimationFrame(loop);
@@ -295,6 +329,19 @@ export class GaragePreview {
 
   dispose() {
     this.stop();
+    if (this._dragHandlers && this.canvas && typeof this.canvas.removeEventListener === 'function') {
+      const { down, move, up } = this._dragHandlers;
+      this.canvas.removeEventListener('pointerdown', down);
+      this.canvas.removeEventListener('pointermove', move);
+      this.canvas.removeEventListener('pointerup', up);
+      this.canvas.removeEventListener('pointercancel', up);
+      this.canvas.removeEventListener('pointerleave', up);
+      this.canvas.removeEventListener('lostpointercapture', up);
+      this._dragHandlers = null;
+    }
+    if (this.planarReflector) { this.planarReflector.dispose(); this.planarReflector = null; }
+    if (this.colorGrading) { this.colorGrading.dispose(); this.colorGrading = null; }
+    if (this.hdri) { this.hdri.dispose(); this.hdri = null; }
     if (this.car) disposeCarMesh(this.car);
     this.car = null;
     if (this.renderer) this.renderer.dispose();

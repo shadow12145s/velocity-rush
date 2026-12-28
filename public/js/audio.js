@@ -44,6 +44,71 @@ let noiseBuffer = null;
 let musicTimer = null;
 let musicStep = 0;
 
+// Custom lobby background track (falls back to synthwave loop if unavailable)
+const LOBBY_TRACK_URL = '/audio/lobby-theme.mp3';
+let lobbyAudio = null;
+let lobbyAudioFailed = false;
+let lobbyMusicWanted = false;
+let lobbyFadeTimer = null;
+
+function targetLobbyVolume() {
+  if (settings.musicEnabled === false) return 0;
+  const masterVol = clamp(settings.volume != null ? settings.volume : 0.6, 0, 1);
+  const musicVol = clamp(settings.musicVolume != null ? settings.musicVolume : 0.35, 0, 1);
+  return clamp(masterVol * musicVol, 0, 1);
+}
+
+function clearLobbyFade() {
+  if (lobbyFadeTimer) {
+    clearInterval(lobbyFadeTimer);
+    lobbyFadeTimer = null;
+  }
+}
+
+function ensureLobbyAudio() {
+  if (lobbyAudio || lobbyAudioFailed || typeof Audio === 'undefined') return lobbyAudio;
+  try {
+    const audio = new Audio(LOBBY_TRACK_URL);
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.volume = 0;
+    audio.addEventListener('error', () => {
+      lobbyAudioFailed = true;
+      lobbyAudio = null;
+      if (lobbyMusicWanted && settings.musicEnabled !== false) {
+        startSynthMusic();
+      }
+    });
+    lobbyAudio = audio;
+    return lobbyAudio;
+  } catch {
+    lobbyAudioFailed = true;
+    return null;
+  }
+}
+
+function fadeLobbyVolume(toVol, durationMs = 450, pauseAtZero = false) {
+  clearLobbyFade();
+  if (!lobbyAudio) return;
+  const audio = lobbyAudio;
+  const fromVol = audio.volume;
+  const steps = 12;
+  const interval = Math.max(16, Math.round(durationMs / steps));
+  let step = 0;
+  lobbyFadeTimer = setInterval(() => {
+    step += 1;
+    const t = step / steps;
+    audio.volume = clamp(fromVol + (toVol - fromVol) * t, 0, 1);
+    if (step >= steps) {
+      clearLobbyFade();
+      audio.volume = clamp(toVol, 0, 1);
+      if (pauseAtZero && audio.volume <= 0.001) {
+        try { audio.pause(); } catch { /* ignore */ }
+      }
+    }
+  }, interval);
+}
+
 const MAX_CONCURRENT_SOURCES = 28;
 const activeSources = new Set();
 const pendingTimers = new Set();
@@ -111,6 +176,9 @@ export function applyVolumes() {
   const musicTarget = settings.musicEnabled !== false ? clamp(settings.musicVolume != null ? settings.musicVolume : 0.35, 0, 1) * 0.65 : 0;
   if (sfxBus) sfxBus.gain.setTargetAtTime(sfxTarget, now, 0.04);
   if (musicBus) musicBus.gain.setTargetAtTime(musicTarget, now, 0.04);
+  if (lobbyAudio && !lobbyAudio.paused && !lobbyFadeTimer) {
+    lobbyAudio.volume = targetLobbyVolume();
+  }
 }
 
 function getNoiseBuffer() {
@@ -487,7 +555,7 @@ const ARP_PATTERN = [
 ];
 const PAD_ROOTS = [110.0, 87.31, 130.81, 98.0];
 
-export function startMusic() {
+function startSynthMusic() {
   if (settings.musicEnabled === false || musicTimer) return;
   const c = ensureCtx();
   if (!c) return;
@@ -527,8 +595,49 @@ export function startMusic() {
   }, 125);
 }
 
+export function startMusic() {
+  if (settings.musicEnabled === false) return;
+  lobbyMusicWanted = true;
+  const audio = ensureLobbyAudio();
+  if (audio) {
+    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+    const vol = targetLobbyVolume();
+    if (!audio.paused) {
+      fadeLobbyVolume(vol, 300, false);
+      return;
+    }
+    clearLobbyFade();
+    audio.volume = 0;
+    try {
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (lobbyMusicWanted && settings.musicEnabled !== false) {
+            fadeLobbyVolume(targetLobbyVolume(), 500, false);
+          } else {
+            try { audio.pause(); } catch { /* ignore */ }
+          }
+        }).catch(() => {
+          // Autoplay blocked before user gesture; wait for next unlockAudio()/startMusic().
+        });
+      } else {
+        fadeLobbyVolume(vol, 500, false);
+      }
+    } catch {
+      // Fallback safely to synth loop if Audio playback throws.
+      startSynthMusic();
+    }
+    return;
+  }
+  startSynthMusic();
+}
+
 export function stopMusic() {
+  lobbyMusicWanted = false;
   if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+  if (lobbyAudio) {
+    fadeLobbyVolume(0, 280, true);
+  }
 }
 
 export function setMusicEnabled(enabled) {
@@ -538,6 +647,11 @@ export function setMusicEnabled(enabled) {
 /** Tear down every timer, voice and (when possible) the AudioContext. */
 export function shutdownAudio() {
   stopMusic();
+  clearLobbyFade();
+  if (lobbyAudio) {
+    try { lobbyAudio.pause(); lobbyAudio.src = ''; } catch { /* ignore */ }
+    lobbyAudio = null;
+  }
   if (engineStarted) stopEngine();
   for (const id of pendingTimers) clearTimeout(id);
   pendingTimers.clear();

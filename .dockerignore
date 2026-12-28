@@ -1,0 +1,14 @@
+.git
+.gitignore
+node_modules
+data
+*.db
+*.sqlite
+*.log
+.env
+.env.*
+tests
+README.md
+FIX_NOTES.md
+UI_REFRESH_NOTES.md
+render.yaml

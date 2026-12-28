@@ -2,11 +2,78 @@ import * as THREE from '/vendor/three.module.js';
 import { getVehicle } from './config.js';
 
 const FINISHES = {
-  gloss: { roughness: 0.18, metalness: 0.55, emissive: 0.0 },
-  metallic: { roughness: 0.3, metalness: 0.88, emissive: 0.03 },
-  matte: { roughness: 0.74, metalness: 0.22, emissive: 0.0 },
-  chrome: { roughness: 0.06, metalness: 0.98, emissive: 0.05 },
+  gloss:    { roughness: 0.14, metalness: 0.45, emissive: 0.0,  clearcoat: 1.0,  clearcoatRoughness: 0.05, envMapIntensity: 1.45 },
+  metallic: { roughness: 0.24, metalness: 0.90, emissive: 0.03, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 1.60 },
+  matte:    { roughness: 0.78, metalness: 0.14, emissive: 0.0,  clearcoat: 0.08, clearcoatRoughness: 0.65, envMapIntensity: 0.65 },
+  chrome:   { roughness: 0.04, metalness: 1.0,  emissive: 0.04, clearcoat: 1.0,  clearcoatRoughness: 0.02, envMapIntensity: 1.90 },
 };
+
+let _carbonTex = null;
+let _tireBumpTex = null;
+let _contactShadowTex = null;
+
+function getCarbonWeaveTexture() {
+  if (_carbonTex || typeof document === 'undefined') return _carbonTex;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#121720';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 64; y += 8) {
+    for (let x = 0; x < 64; x += 8) {
+      const alt = ((x + y) / 8) % 2 === 0;
+      ctx.fillStyle = alt ? '#232b3a' : '#161c26';
+      ctx.fillRect(x, y, 7, 4);
+      ctx.fillStyle = alt ? '#10151e' : '#2a3446';
+      ctx.fillRect(x, y + 4, 7, 4);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _carbonTex = tex;
+  return _carbonTex;
+}
+
+function getTireBumpTexture() {
+  if (_tireBumpTex || typeof document === 'undefined') return _tireBumpTex;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = '#303030';
+  for (let y = 0; y < 64; y += 8) {
+    ctx.fillRect(0, y, 64, 2);
+  }
+  ctx.fillRect(18, 0, 3, 64);
+  ctx.fillRect(43, 0, 3, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  _tireBumpTex = tex;
+  return _tireBumpTex;
+}
+
+function getContactShadowTexture() {
+  if (_contactShadowTex || typeof document === 'undefined') return _contactShadowTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 62);
+  g.addColorStop(0, 'rgba(0,0,0,0.72)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.38)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  _contactShadowTex = tex;
+  return _contactShadowTex;
+}
 
 const TINTS = {
   light: { color: 0x2c6d8c, opacity: 0.55, emissive: 0x0a3550, emissiveIntensity: 0.22 },
@@ -77,28 +144,52 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   group.userData.category = category;
   group.userData.upgradeLevels = { ...levels };
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const carbonTex = getCarbonWeaveTexture();
+  const tireBump = getTireBumpTexture();
+  const bodyMat = new THREE.MeshPhysicalMaterial({
     color: bodyColor,
     roughness: finishSpec.roughness,
     metalness: finishSpec.metalness,
+    clearcoat: finishSpec.clearcoat,
+    clearcoatRoughness: finishSpec.clearcoatRoughness,
+    reflectivity: 0.95,
+    envMapIntensity: finishSpec.envMapIntensity,
     emissive: new THREE.Color(bodyColor).multiplyScalar(finishSpec.emissive),
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0b1019, roughness: 0.55, metalness: 0.5 });
-  const carbonMat = new THREE.MeshStandardMaterial({ color: 0x141a26, roughness: 0.35, metalness: 0.75 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: stripeColor, roughness: 0.3, metalness: 0.6 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: tintSpec.color, emissive: tintSpec.emissive, emissiveIntensity: tintSpec.emissiveIntensity,
-    roughness: 0.08, metalness: 0.65, transparent: tintSpec.opacity < 1, opacity: tintSpec.opacity,
+  const carbonMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1a2232,
+    map: carbonTex || null,
+    bumpMap: carbonTex || null,
+    bumpScale: 0.025,
+    roughness: 0.32,
+    metalness: 0.65,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 1.3,
   });
-  const headMat = new THREE.MeshStandardMaterial({ color: headlightColor, emissive: headlightColor, emissiveIntensity: 1.8 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: taillightColor, emissive: taillightColor, emissiveIntensity: 1.5 });
+  const stripeMat = new THREE.MeshPhysicalMaterial({ color: stripeColor, roughness: 0.24, metalness: 0.5, clearcoat: 0.85, clearcoatRoughness: 0.1 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: tintSpec.color, emissive: tintSpec.emissive, emissiveIntensity: tintSpec.emissiveIntensity,
+    roughness: 0.05, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.03,
+    ior: 1.52, reflectivity: 1.0, envMapIntensity: 1.65,
+    transparent: tintSpec.opacity < 1, opacity: tintSpec.opacity,
+  });
+  const headMat = new THREE.MeshStandardMaterial({ color: headlightColor, emissive: headlightColor, emissiveIntensity: 2.1 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: taillightColor, emissive: taillightColor, emissiveIntensity: 1.75 });
   const neonMat = new THREE.MeshBasicMaterial({ color: underglowColor, transparent: true, opacity: 0.85 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.22, metalness: 0.9 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0d0f14, roughness: 0.92, metalness: 0.05 });
+  const rimMat = new THREE.MeshPhysicalMaterial({ color: rimColor, roughness: 0.18, metalness: 0.94, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 1.55 });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x0e1016,
+    bumpMap: tireBump || null,
+    bumpScale: 0.04,
+    roughness: 0.92,
+    metalness: 0.06,
+  });
   const brakeMat = new THREE.MeshStandardMaterial({
     color: 0xff5b3b, emissive: 0x8a1c08,
     emissiveIntensity: 0.4 + brakingLvl * 0.22 + (options.braking ? 1.1 : 0),
-    metalness: 0.6, roughness: 0.3,
+    metalness: 0.72, roughness: 0.26,
   });
   const engineGlowMat = new THREE.MeshStandardMaterial({
     color: 0x2a8cff, emissive: 0x2f9bff, emissiveIntensity: 0.35 + engineLvl * 0.32,
@@ -375,6 +466,22 @@ export function createCarMesh(color = '#ff3b5c', name = '', options = {}) {
   });
   group.userData.wheels = wheels;
   group.userData.frontWheels = wheels.slice(0, 2);
+
+  // --- Grounded contact-shadow AO decal (always visible even on low quality) ---
+  const contactTex = getContactShadowTexture();
+  const shadowDecal = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 1.38, length * 1.18),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      map: contactTex || null,
+      transparent: true,
+      opacity: contactTex ? 0.85 : 0.45,
+      depthWrite: false,
+    })
+  );
+  shadowDecal.rotation.x = -Math.PI / 2;
+  shadowDecal.position.y = 0.032;
+  group.add(shadowDecal);
 
   // --- Underglow plane (nitro tuning brightens it) ---
   const glow = new THREE.Mesh(

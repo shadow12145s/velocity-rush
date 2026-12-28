@@ -20,42 +20,95 @@ function mulberry32(seed) {
   };
 }
 
-function makeRoadTexture(palette, wetness) {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 256; canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+function makeRoadPBRTextures(palette, wetness) {
+  if (typeof document === 'undefined') return { map: null, bumpMap: null, roughnessMap: null };
+  const makeCanvas = () => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    return c;
+  };
+  const colC = makeCanvas();
+  const bumpC = makeCanvas();
+  const roughC = makeCanvas();
+  const ctx = colC.getContext('2d');
+  const bCtx = bumpC.getContext('2d');
+  const rCtx = roughC.getContext('2d');
+
   const base = '#' + new THREE.Color(palette.road).getHexString();
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, 256, 256);
-  // Asphalt micro-grain + subtle longitudinal wear
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, 256, 256);
+  const dryRough = Math.round(Math.min(240, Math.max(90, (0.78 - wetness * 0.25) * 255)));
+  rCtx.fillStyle = `rgb(${dryRough},${dryRough},${dryRough})`;
+  rCtx.fillRect(0, 0, 256, 256);
+
+  // Asphalt micro-grain + aggregate bump
   const rand = mulberry32(9173);
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < 2800; i++) {
     const v = rand();
-    ctx.fillStyle = v > 0.5 ? `rgba(180,220,255,${0.02 + rand() * 0.04})` : `rgba(0,0,0,${0.04 + rand() * 0.06})`;
-    ctx.fillRect(rand() * 256, rand() * 256, 1 + rand() * 2, 1 + rand() * 3);
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const w = 1 + rand() * 2;
+    const h = 1 + rand() * 3;
+    ctx.fillStyle = v > 0.5 ? `rgba(180,220,255,${0.02 + rand() * 0.04})` : `rgba(0,0,0,${0.04 + rand() * 0.07})`;
+    ctx.fillRect(x, y, w, h);
+    const bv = v > 0.5 ? 160 + Math.round(rand() * 55) : 65 + Math.round(rand() * 45);
+    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bCtx.fillRect(x, y, w, h);
   }
+  // Subtle tire wear tracks
+  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  ctx.fillRect(60, 0, 28, 256);
+  ctx.fillRect(168, 0, 28, 256);
+  rCtx.fillStyle = 'rgba(60,60,60,0.28)';
+  rCtx.fillRect(60, 0, 28, 256);
+  rCtx.fillRect(168, 0, 28, 256);
+
   // Faint cyan energy lanes
-  ctx.fillStyle = 'rgba(0,229,255,0.08)';
+  ctx.fillStyle = 'rgba(0,229,255,0.09)';
   ctx.fillRect(18, 0, 2, 256);
   ctx.fillRect(236, 0, 2, 256);
-  if (wetness > 0.35) {
-    for (let i = 0; i < 24; i++) {
+
+  // Glossy puddles (low roughness in roughnessMap + flat bumpMap)
+  if (wetness > 0.25) {
+    for (let i = 0; i < 28; i++) {
       const x = rand() * 256;
       const y = rand() * 256;
-      const g = ctx.createRadialGradient(x, y, 1, x, y, 12 + rand() * 20);
-      g.addColorStop(0, `rgba(80,200,255,${0.06 * wetness})`);
+      const rad = 14 + rand() * 24;
+      const g = ctx.createRadialGradient(x, y, 1, x, y, rad);
+      g.addColorStop(0, `rgba(90,210,255,${0.07 * wetness})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(x - 30, y - 30, 60, 60);
+      ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+
+      const rg = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+      rg.addColorStop(0, 'rgba(18,18,18,0.92)');
+      rg.addColorStop(1, 'rgba(18,18,18,0)');
+      rCtx.fillStyle = rg;
+      rCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+
+      const bg = bCtx.createRadialGradient(x, y, 2, x, y, rad);
+      bg.addColorStop(0, 'rgba(128,128,128,0.85)');
+      bg.addColorStop(1, 'rgba(128,128,128,0)');
+      bCtx.fillStyle = bg;
+      bCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 48);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+
+  const wrap = (c, isColor) => {
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 48);
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  return {
+    map: wrap(colC, true),
+    bumpMap: wrap(bumpC, false),
+    roughnessMap: wrap(roughC, false),
+  };
 }
 
 function buildSkyDome(palette, radius = 900) {
@@ -166,13 +219,19 @@ export function buildWorld({ scene, quality = 'high', track, trackProgress, poin
   shoulder.receiveShadow = preset.shadows;
   group.add(shoulder);
 
-  const roadTex = makeRoadTexture(pal, wet);
-  const roadMat = new THREE.MeshStandardMaterial({
+  const roadTex = makeRoadPBRTextures(pal, wet);
+  const roadMat = new THREE.MeshPhysicalMaterial({
     color: pal.road,
-    map: roadTex,
-    roughness: Math.max(0.12, env.roadRoughness - wet * 0.16),
+    map: roadTex.map || null,
+    bumpMap: roadTex.bumpMap || null,
+    bumpScale: 0.06,
+    roughnessMap: roadTex.roughnessMap || null,
+    roughness: Math.max(0.25, env.roadRoughness),
     metalness: Math.min(0.85, env.roadMetalness + wet * 0.25),
-    emissive: new THREE.Color(pal.neonPrimary).multiplyScalar(0.03),
+    clearcoat: wet > 0.25 ? Math.min(0.9, wet * 0.95) : 0.12,
+    clearcoatRoughness: Math.max(0.08, 0.32 - wet * 0.22),
+    envMapIntensity: 0.9 + wet * 0.75,
+    emissive: new THREE.Color(pal.neonPrimary).multiplyScalar(0.025),
   });
   const road = new THREE.Mesh(buildRibbonGeometry(pts, roadWidth, 0.02), roadMat);
   road.receiveShadow = preset.shadows;
@@ -266,7 +325,7 @@ export function buildWorld({ scene, quality = 'high', track, trackProgress, poin
   // --- Environment-specific scenery ---
   buildScenery(group, pts, env, preset, quality, trackProgress, roadWidth);
 
-  // --- Fog (updated when time of day changes) ---
+  // --- Fog (updated when time of day changes; volumetric mist + light shafts layer on top) ---
   scene.fog = new THREE.Fog(pal.fog, env.fogNear, preset.fogFar);
   scene.add(group);
   return group;
@@ -559,6 +618,8 @@ export function disposeWorld(group) {
     for (const m of mats) {
       if (!m || disposed.has(m)) continue;
       if (m.map && !disposed.has(m.map)) { m.map.dispose(); disposed.add(m.map); }
+      if (m.bumpMap && !disposed.has(m.bumpMap)) { m.bumpMap.dispose(); disposed.add(m.bumpMap); }
+      if (m.roughnessMap && !disposed.has(m.roughnessMap)) { m.roughnessMap.dispose(); disposed.add(m.roughnessMap); }
       m.dispose();
       disposed.add(m);
     }

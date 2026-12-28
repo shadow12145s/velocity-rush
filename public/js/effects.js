@@ -34,9 +34,27 @@ export class EffectsManager {
     this.pools = {};
     this._smokeAcc = 0;
     this._dustAcc = 0;
+    this._sprayAcc = 0;
     this._trailAcc = 0;
     this._t = 0;
     this._init();
+  }
+
+  _makeSoftSprite(innerAlpha = 1, power = 2.0) {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
+    g.addColorStop(0, `rgba(255,255,255,${innerAlpha})`);
+    g.addColorStop(0.35, `rgba(255,255,255,${Math.pow(0.65, power) * innerAlpha})`);
+    g.addColorStop(0.7, `rgba(255,255,255,${Math.pow(0.28, power) * innerAlpha})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = this._track(new THREE.CanvasTexture(c));
+    return tex;
   }
 
   _track(obj) {
@@ -107,8 +125,10 @@ export class EffectsManager {
       this.sparkLife.push(0);
     }
     sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPositions, 3));
+    const sparkTex = this._makeSoftSprite(1.0, 2.2);
+    const smokeTex = this._makeSoftSprite(0.78, 1.35);
     const sparkMat = this._track(new THREE.PointsMaterial({
-      color: 0x7df9ff, size: 0.34, transparent: true, opacity: 0.9,
+      color: 0x7df9ff, size: 0.62, map: sparkTex || null, transparent: true, opacity: 0.92,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     this.sparks = new THREE.Points(sparkGeo, sparkMat);
@@ -116,16 +136,17 @@ export class EffectsManager {
     this.scene.add(this.sparks);
     this._sparkCursor = 0;
 
-    // --- Pooled particle systems (one draw call each) ---
-    const mk = (count, size, color, opacity, additive, gravity, drag) => this._createPool(
+    // --- Pooled soft-sprite particle systems (one draw call each) ---
+    const mk = (count, size, color, opacity, additive, gravity, drag, map) => this._createPool(
       Math.max(8, Math.round(count * Math.max(0.35, scale))),
-      { size, color, opacity, additive, gravity, drag }
+      { size, color, opacity, additive, gravity, drag, map }
     );
-    this.pools.smoke = mk(90, 2.4, 0xaebccf, 0.32, false, -0.9, 0.985);
-    this.pools.dust = mk(80, 2.0, 0xb79a70, 0.38, false, 1.6, 0.975);
-    this.pools.trail = mk(80, 0.95, 0x32dcff, 0.78, true, -0.3, 0.965);
-    this.pools.impact = mk(70, 0.7, 0xffb347, 0.95, true, 9.5, 0.975);
-    this.pools.pickup = mk(32, 0.85, 0x3dffc8, 0.95, true, -0.6, 0.955);
+    this.pools.smoke = mk(110, 3.2, 0xb6c4d8, 0.34, false, -0.9, 0.985, smokeTex);
+    this.pools.dust = mk(90, 2.6, 0xb79a70, 0.36, false, 1.5, 0.975, smokeTex);
+    this.pools.spray = mk(100, 2.2, 0xbceeff, 0.34, true, 1.1, 0.965, smokeTex);
+    this.pools.trail = mk(96, 1.35, 0x32dcff, 0.85, true, -0.3, 0.965, sparkTex);
+    this.pools.impact = mk(84, 1.05, 0xffb347, 0.98, true, 9.5, 0.975, sparkTex);
+    this.pools.pickup = mk(40, 1.25, 0x3dffc8, 0.98, true, -0.6, 0.955, sparkTex);
 
     // --- Ambient neon motes ---
     this.moteCount = Math.max(0, Math.round(90 * scale));
@@ -138,7 +159,7 @@ export class EffectsManager {
     }
     moteGeo.setAttribute('position', new THREE.BufferAttribute(this.motePositions, 3));
     const moteMat = this._track(new THREE.PointsMaterial({
-      color: 0x4fd8ff, size: 0.22, transparent: true, opacity: 0.45,
+      color: 0x4fd8ff, size: 0.42, map: sparkTex || null, transparent: true, opacity: 0.5,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     this.motes = new THREE.Points(moteGeo, moteMat);
@@ -169,7 +190,7 @@ export class EffectsManager {
     this.nitroGroup = flameGroup;
   }
 
-  _createPool(count, { size, color, opacity, additive, gravity, drag }) {
+  _createPool(count, { size, color, opacity, additive, gravity, drag, map }) {
     const geo = this._track(new THREE.BufferGeometry());
     const positions = new Float32Array(count * 3);
     const velocities = [];
@@ -180,7 +201,7 @@ export class EffectsManager {
     }
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const mat = this._track(new THREE.PointsMaterial({
-      color, size, transparent: true, opacity,
+      color, size, map: map || null, transparent: true, opacity,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       depthWrite: false, sizeAttenuation: true,
     }));
@@ -475,8 +496,32 @@ export class EffectsManager {
       }
     }
 
+    // Wet-road tire spray mist (rain / storm / wet asphalt).
+    const spray = this.pools.spray;
+    if (spray) {
+      const wetActive = this.weather === 'rain' || this.weather === 'storm' || this.wetness > 0.35;
+      const rate = wetActive && absSpeed > 14 ? (14 + speedRatio * 30) * scale : 0;
+      if (rate > 0) {
+        this._sprayAcc += dt * rate;
+        while (this._sprayAcc >= 1) {
+          this._sprayAcc -= 1;
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const ex = x - hx * 1.65 + px * side * 0.92;
+          const ez = z - hz * 1.65 + pz * side * 0.92;
+          this._emit(spray, ex, 0.25, ez,
+            -hx * (2.5 + Math.random() * 4.0) + px * side * (0.4 + Math.random() * 1.2),
+            0.8 + Math.random() * 1.8,
+            -hz * (2.5 + Math.random() * 4.0) + pz * side * (0.4 + Math.random() * 1.2),
+            0.35 + Math.random() * 0.38);
+        }
+      } else {
+        this._sprayAcc = 0;
+      }
+    }
+
     this._updatePool(smoke, dt);
     this._updatePool(dust, dt);
+    this._updatePool(spray, dt);
     this._updatePool(trail, dt);
     this._updatePool(this.pools.impact, dt);
     this._updatePool(this.pools.pickup, dt);

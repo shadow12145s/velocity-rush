@@ -17,6 +17,12 @@ import { applyTimeOfDay } from './environments.js';
 import { checkLapCrossing } from './lap.js';
 import { AIRacer, AI_PROFILES } from './ai.js';
 import { measureViewport, getEffectivePixelRatio, shouldResize } from './viewport.js';
+import {
+  buildProceduralHDRI,
+  PlanarReflector,
+  VolumetricFogSystem,
+  ColorGradingPipeline,
+} from './graphics.js';
 
 export { CAMERA_MODES, CAMERA_LABELS };
 
@@ -84,6 +90,11 @@ export class Game {
     this.timeOfDay = null;
     this._dayNightClock = 0;
     this.worldLights = {};
+    this.hdri = null;
+    this.planarReflector = null;
+    this.volumetricFog = null;
+    this.colorGrading = null;
+    this._isLowEnd = false;
     this.driftScore = 0;
     this.driftCombo = 1;
     this.driftEndAt = null;
@@ -187,6 +198,7 @@ export class Game {
       const preset = GRAPHICS_PRESETS[this.quality] || GRAPHICS_PRESETS.high;
       const deviceMemory = Number(navigator.deviceMemory || 4);
       const isLowEnd = preset.pixelRatioCap <= 1.25 || deviceMemory <= 3;
+      this._isLowEnd = isLowEnd;
       const isMidRange = deviceMemory <= 4;
       const antialias = isLowEnd ? false : preset.antialias;
       // Keep 4 GB Android phones crisp without forcing desktop-sized framebuffers.
@@ -214,6 +226,7 @@ export class Game {
       this.effects.attachNitro(this.playerCar);
       this.effects.setWeather(this.effectiveWeather(), env.wetness);
       this.setupPickups();
+      this._setupGraphicsPipeline(env);
       this._syncEnvironmentLighting();
       this._perf.startedAt = performance.now();
 
@@ -264,6 +277,34 @@ export class Game {
     return getEffectivePixelRatio(window.devicePixelRatio, cap);
   }
 
+  _setupGraphicsPipeline(env) {
+    // 1. Procedural HDRI environment map for PBR clearcoat/metal/wet asphalt reflections
+    if (this.hdri) { this.hdri.dispose(); this.hdri = null; }
+    this.hdri = buildProceduralHDRI(this.renderer, env, 'world');
+    if (this.scene) this.scene.environment = this.hdri ? this.hdri.texture : null;
+
+    // 2. Real Planar Reflection (mirrored camera into scaled WebGLRenderTarget)
+    if (this.planarReflector) { this.planarReflector.dispose(); this.planarReflector = null; }
+    const wet = this.effectiveWeather() === 'storm' ? Math.min(1, env.wetness + 0.25) : env.wetness;
+    this.planarReflector = new PlanarReflector({
+      quality: this._isLowEnd ? 'low' : this.quality,
+      planeY: 0.028,
+      wetness: wet,
+      width: 140,
+      depth: 140,
+    });
+    this.planarReflector.setTint(env.palette.neonPrimary);
+    if (this.planarReflector.mesh && this.scene) this.scene.add(this.planarReflector.mesh);
+
+    // 3. Volumetric Fog & Light Shafts
+    if (this.volumetricFog) { this.volumetricFog.dispose(); this.volumetricFog = null; }
+    this.volumetricFog = new VolumetricFogSystem(this.scene, env, this._isLowEnd ? 'low' : this.quality);
+
+    // 4. Filmic Color Grading post-pass (ACES, split-toning, vignette, halation, nitro CA)
+    if (this.colorGrading) { this.colorGrading.dispose(); this.colorGrading = null; }
+    this.colorGrading = new ColorGradingPipeline(this.renderer, this._isLowEnd ? 'low' : this.quality, env.id);
+  }
+
   applyQuality(quality) {
     const changed = quality !== this.quality;
     this.quality = quality;
@@ -271,9 +312,10 @@ export class Game {
     if (!this.renderer) return;
     this._lastDpr = 0;
     this.renderer.setPixelRatio(this.getPixelRatio());
-    this.renderer.shadowMap.enabled = preset.shadows;
+    const allowShadows = !this._isLowEnd && preset.shadows;
+    this.renderer.shadowMap.enabled = allowShadows;
     if (this.sun) {
-      this.sun.castShadow = preset.shadows;
+      this.sun.castShadow = allowShadows;
       if (this.sun.shadow && this.sun.shadow.mapSize
           && (this.sun.shadow.mapSize.x !== preset.shadowMapSize || this.sun.shadow.mapSize.y !== preset.shadowMapSize)) {
         this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
@@ -286,6 +328,17 @@ export class Game {
     if (this.scene && this.scene.fog) this.scene.fog.far = preset.fogFar;
     if (this.effects) this.effects.setQuality(quality);
     if (changed && this.scene && this.trackGroup) this.rebuildTrack(quality);
+    if (changed && this.scene) {
+      const env = getEnvironment(this.environmentId);
+      const qEff = this._isLowEnd ? 'low' : quality;
+      const wet = this.effectiveWeather() === 'storm' ? Math.min(1, env.wetness + 0.25) : env.wetness;
+      if (this.planarReflector) this.planarReflector.setQuality(qEff, wet);
+      if (this.volumetricFog) {
+        this.volumetricFog.dispose();
+        this.volumetricFog = new VolumetricFogSystem(this.scene, env, qEff);
+      }
+      if (this.colorGrading) this.colorGrading.setQuality(qEff);
+    }
     if (this.effects && this.playerCar) this.effects.attachNitro(this.playerCar);
     this.resize();
   }
@@ -311,7 +364,10 @@ export class Game {
       this.scene.background = new THREE.Color(env.palette.skyHorizon);
       if (this.scene.fog) this.scene.fog.color.setHex(env.palette.fog);
     }
-    if (this.renderer && this.scene) this.rebuildTrack(this.quality);
+    if (this.renderer && this.scene) {
+      this.rebuildTrack(this.quality);
+      this._setupGraphicsPipeline(env);
+    }
     if (this.effects) this.effects.setWeather(this.effectiveWeather(), env.wetness);
     this._syncEnvironmentLighting();
   }
@@ -320,6 +376,10 @@ export class Game {
     this.weather = weather || 'auto';
     const env = getEnvironment(this.environmentId);
     if (this.effects) this.effects.setWeather(this.effectiveWeather(), env.wetness);
+    if (this.planarReflector) {
+      const wet = this.effectiveWeather() === 'storm' ? Math.min(1, env.wetness + 0.25) : env.wetness;
+      this.planarReflector.setQuality(this._isLowEnd ? 'low' : this.quality, wet);
+    }
   }
 
   setTimeOfDay(tod) {
@@ -361,14 +421,18 @@ export class Game {
 
     const sun = new THREE.DirectionalLight(env.palette.sun, 1.15);
     sun.position.set(120, 220, 80);
-    sun.castShadow = preset.shadows;
+    sun.castShadow = !this._isLowEnd && preset.shadows;
     sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
     sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 600;
-    sun.shadow.camera.left = -220;
-    sun.shadow.camera.right = 220;
-    sun.shadow.camera.top = 220;
-    sun.shadow.camera.bottom = -220;
+    sun.shadow.camera.far = 480;
+    // Tighter shadow frustum following the car = much sharper PCFSoft shadows
+    sun.shadow.camera.left = -95;
+    sun.shadow.camera.right = 95;
+    sun.shadow.camera.top = 95;
+    sun.shadow.camera.bottom = -95;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.radius = 3.5;
     this.scene.add(sun);
     this.sun = sun;
 
@@ -686,6 +750,7 @@ export class Game {
     // updateStyle=false: CSS (#game-root / #game-canvas) owns layout size.
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    if (this.colorGrading) this.colorGrading.resize(w, h, dpr);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.render();
@@ -746,7 +811,18 @@ export class Game {
       this.recoverContext();
       return;
     }
-    this.renderer.render(this.scene, this.camera);
+    const followPos = this.player ? { x: this.player.x, z: this.player.z } : null;
+    if (this.planarReflector && this.planarReflector.isActive()) {
+      this.planarReflector.update(this.renderer, this.scene, this.camera, 0.016, followPos);
+    }
+    if (this.volumetricFog) {
+      this.volumetricFog.update(0.016, followPos);
+    }
+    if (this.colorGrading) {
+      this.colorGrading.render(this.scene, this.camera, !!(this.player && this.player.nitroActive));
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   // ----- Camera (delegated to CameraRig) -----
@@ -1749,6 +1825,10 @@ export class Game {
     this.clearAIRacers();
     this.disposePickupVisuals();
     if (this.effects) this.effects.dispose();
+    if (this.planarReflector) { this.planarReflector.dispose(); this.planarReflector = null; }
+    if (this.volumetricFog) { this.volumetricFog.dispose(); this.volumetricFog = null; }
+    if (this.colorGrading) { this.colorGrading.dispose(); this.colorGrading = null; }
+    if (this.hdri) { this.hdri.dispose(); this.hdri = null; }
     if (this.playerCar) disposeCarMesh(this.playerCar);
     if (this.trackGroup) { this.scene?.remove(this.trackGroup); disposeWorld(this.trackGroup); }
     if (this.renderer) this.renderer.dispose();
