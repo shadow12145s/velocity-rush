@@ -331,13 +331,15 @@ test('quick match fills public 4-player rooms, then opens a fresh room; rooms ca
   assert.equal(goAPayload.environment, 'digital_circuit');
   assert.equal(goCPayload.environment, 'digital_circuit');
 
-  // Drift score is growth-rate limited by the server (~1400 pts/sec).
+  // Drift score is growth-rate limited by the server (~1400 pts/sec) and blocked while parked.
   await waitUntil(() => A.room && A.room.state === 'racing' && D.room && D.room.state === 'racing', 3000, 'racing state');
   const gridA = A.room.players.find((p) => p.id === id('a'));
   assert.equal(gridA.carId, 'vortex');
+  const hx = Math.sin(gridA.heading);
+  const hz = Math.cos(gridA.heading);
   const sentAt1 = Date.now();
   A.socket.emit('player:update', {
-    x: gridA.x, z: gridA.z, heading: gridA.heading, speed: 0, nitroActive: false, driftScore: 100000,
+    x: gridA.x + hx * 3.0, z: gridA.z + hz * 3.0, heading: gridA.heading, speed: 30, nitroActive: false, driftScore: 100000,
   });
   await waitUntil(() => D.standings && D.standings.find((s) => s.id === id('a') && s.driftScore > 0), 2500, 'standings after update');
   const first = D.standings.find((s) => s.id === id('a')).driftScore;
@@ -345,7 +347,7 @@ test('quick match fills public 4-player rooms, then opens a fresh room; rooms ca
   await sleep(250);
   const sentAt2 = Date.now();
   A.socket.emit('player:update', {
-    x: gridA.x, z: gridA.z, heading: gridA.heading, speed: 0, nitroActive: false, driftScore: 100000,
+    x: gridA.x + hx * 8.0, z: gridA.z + hz * 8.0, heading: gridA.heading, speed: 30, nitroActive: false, driftScore: 100000,
   });
   await waitUntil(() => {
     const s = D.standings && D.standings.find((x) => x.id === id('a'));

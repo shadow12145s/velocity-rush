@@ -108,7 +108,7 @@ after(async () => {
 /* ---------- 1. 4.0 shared configuration & customization ---------- */
 
 test('4.0 config: 10 vehicles in 6 classes, decals, 6 upgrades and audio profiles', () => {
-  assert.equal(CONFIG.version, '4.0.0');
+  assert.equal(CONFIG.version, '6.0.0');
   assert.equal(CONFIG.VEHICLE_LIST.length, 10);
   const categories = new Set(CONFIG.VEHICLE_LIST.map(v => v.category));
   assert.deepEqual([...categories].sort(), ['Drift', 'Hypercar', 'Muscle', 'Racing', 'Sports', 'Supercar'].sort());
@@ -288,7 +288,7 @@ test('4.0 lap: forward-only checkpoints and current lap timing metadata', () => 
 test('4.0 server: health probe, 10-car appearance sync, authoritative pickups and rate limits', async () => {
   const health = await (await fetch(`${BASE}/api/health`)).json();
   assert.equal(health.ok, true);
-  assert.equal(health.version, '4.0.0');
+  assert.equal(health.version, '6.0.0');
   assert.equal(typeof health.rssMB, 'number');
   assert.equal(typeof health.heapUsedMB, 'number');
   assert.ok(health.connectedSockets >= 0);
